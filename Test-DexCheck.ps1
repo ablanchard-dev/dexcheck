@@ -1,4 +1,4 @@
-<#
+﻿<#
     Test-DexCheck.ps1 - harnais de test du PC check forensic (gate "dev lead").
 
     Couvre 4 niveaux :
@@ -1962,6 +1962,104 @@ Test-Case "Launcher : passe -NoPause (une seule attente de touche, celle du .bat
 }
 # ---------------------------------------------------------------------------
 Write-Host ""
+# ---------------------------------------------------------------------------
+Section "N. REVUE 17/09 : la promesse du README, enfin gardee"
+
+# 🔴 La phrase d'ouverture du README dit : « It reads the machine, never modifies it (the only
+# thing it writes is its report) ». C'est LA promesse du produit : un moderateur le lance sur la
+# machine d'un inconnu, en partage d'ecran. 307 tests la laissaient pourtant sans preuve --
+# personne n'aurait vu une ecriture ajoutee par megarde dans une sonde.
+#
+# Le garde-fou est structurel : toute commande capable d'ECRIRE doit vivre dans l'une des trois
+# fonctions qui produisent le rapport. Ailleurs, c'est rouge.
+
+$script:EcritureAutorisee = @('Test-DirWritable', 'Write-Reports', 'Invoke-DexCheck')
+
+# Cmdlets qui ecrivent, suppriment, deplacent ou arretent quelque chose sur la machine.
+$script:CmdletsQuiModifient = @(
+    'Set-ItemProperty', 'New-ItemProperty', 'Remove-ItemProperty', 'Remove-Item', 'New-Item',
+    'Set-Content', 'Add-Content', 'Out-File', 'Clear-Content', 'Clear-ItemProperty',
+    'Rename-Item', 'Move-Item', 'Copy-Item', 'Set-Acl', 'New-Item',
+    'Stop-Process', 'Stop-Service', 'Start-Service', 'Set-Service', 'Restart-Service',
+    'Remove-Service', 'Set-ExecutionPolicy', 'Register-ScheduledTask',
+    'Unregister-ScheduledTask', 'Set-NetFirewallProfile', 'New-NetFirewallRule'
+)
+
+# Methodes .NET d'ecriture : une cmdlet interdite se contourne en une ligne sans elles.
+$script:MethodesQuiEcrivent = @(
+    'WriteAllText', 'WriteAllBytes', 'WriteAllLines', 'AppendAllText', 'AppendAllLines',
+    'Delete', 'Move', 'Copy', 'CreateDirectory', 'Create'
+)
+
+function Get-EcrituresHorsRapport {
+    param([string]$Chemin)
+    $tok = $null; $err = $null
+    $ast = [System.Management.Automation.Language.Parser]::ParseFile($Chemin, [ref]$tok, [ref]$err)
+    $fns = $ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] }, $true)
+
+    # La fonction la PLUS INTERIEURE qui contient cette ligne : une fonction imbriquee dans une
+    # fonction autorisee ne doit pas heriter de l'autorisation par accident.
+    $enclosing = {
+        param($ligne)
+        $c = $fns | Where-Object { $_.Extent.StartLineNumber -le $ligne -and $_.Extent.EndLineNumber -ge $ligne }
+        $c = $c | Sort-Object { $_.Extent.EndLineNumber - $_.Extent.StartLineNumber } | Select-Object -First 1
+        if ($c) { $c.Name } else { '<hors fonction>' }
+    }
+
+    $trouvees = @()
+
+    foreach ($c in $ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.CommandAst] }, $true)) {
+        $nom = $c.GetCommandName()
+        if (-not $nom) { continue }
+        if ($script:CmdletsQuiModifient -notcontains $nom) { continue }
+        $ligne = $c.Extent.StartLineNumber
+        $ou = & $enclosing $ligne
+        if ($script:EcritureAutorisee -notcontains $ou) {
+            $trouvees += [pscustomobject]@{ Quoi = $nom; Ligne = $ligne; Ou = $ou }
+        }
+    }
+
+    foreach ($m in $ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.InvokeMemberExpressionAst] }, $true)) {
+        $nom = $m.Member.Value
+        if (-not $nom) { continue }
+        if ($script:MethodesQuiEcrivent -notcontains $nom) { continue }
+        # Seules les ecritures de FICHIER comptent : [regex]::Create ou une liste .Delete ne
+        # touchent pas la machine. On exige donc un type System.IO.* a gauche.
+        $cible = $m.Expression.Extent.Text
+        if ($cible -notmatch 'IO\.(File|Directory|Path)|System\.IO') { continue }
+        $ligne = $m.Extent.StartLineNumber
+        $ou = & $enclosing $ligne
+        if ($script:EcritureAutorisee -notcontains $ou) {
+            $trouvees += [pscustomobject]@{ Quoi = "[IO]::$nom"; Ligne = $ligne; Ou = $ou }
+        }
+    }
+
+    $trouvees
+}
+
+Test-Case "LECTURE SEULE : aucune ecriture hors des trois fonctions du rapport" {
+    $hors = Get-EcrituresHorsRapport -Chemin $ScriptPath
+    if ($hors) {
+        $hors | ForEach-Object {
+            Write-Host ("      -> {0} l.{1} dans {2}" -f $_.Quoi, $_.Ligne, $_.Ou) -ForegroundColor DarkYellow
+        }
+    }
+    (-not $hors)
+}
+
+Test-Case "LECTURE SEULE : le garde-fou VOIT une ecriture ajoutee ailleurs (mutation)" {
+    # Un garde-fou qui ne tombe jamais n'est pas un garde-fou. On lui donne a lire une copie du
+    # produit avec UNE ecriture greffee dans une sonde, et il doit la nommer.
+    $copie = Join-Path $work 'DexCheck-mute.ps1'
+    $src = Get-Content -LiteralPath $ScriptPath -Raw -Encoding UTF8
+    $greffe = "function Probe-Mutante {" + [Environment]::NewLine +
+              "    Set-ItemProperty -Path 'HKCU:\Software\X' -Name 'y' -Value 1" + [Environment]::NewLine +
+              "}" + [Environment]::NewLine
+    Set-Content -LiteralPath $copie -Value ($greffe + $src) -Encoding UTF8
+    $hors = Get-EcrituresHorsRapport -Chemin $copie
+    @($hors | Where-Object { $_.Ou -eq 'Probe-Mutante' }).Count -eq 1
+}
+
 Write-Host "==================================================================" -ForegroundColor Cyan
 Write-Host (" BILAN : {0} PASS / {1} FAIL" -f $script:Pass, $script:Fail) -ForegroundColor $(if ($script:Fail -eq 0) { 'Green' } else { 'Red' })
 Write-Host "==================================================================" -ForegroundColor Cyan
