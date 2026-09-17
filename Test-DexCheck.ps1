@@ -2060,6 +2060,94 @@ Test-Case "LECTURE SEULE : le garde-fou VOIT une ecriture ajoutee ailleurs (muta
     @($hors | Where-Object { $_.Ou -eq 'Probe-Mutante' }).Count -eq 1
 }
 
+# ---------------------------------------------------------------------------
+Section "O. REVUE 17/09 : la couverture des sondes se DEDUIT du produit"
+
+# 🔴 Le test « ProbeMeaning : chaque sonde WARN/FLAG-able a une entree » lisait une liste de
+# 26 identifiants ECRITE A LA MAIN. Mesure du 17/09/2026 en deduisant la meme liste du code :
+# le produit compte 40 sondes, dont 28 peuvent rendre WARN ou FLAG. HUIT n'etaient donc pas
+# couvertes — DEFTHREAT, DRVINST, GPC, MOTW, MRU, PSHIST, SHADOW, USBHIST — et le test restait
+# vert. (Elles ont toutes leur entree : le produit va bien, c'est le garde qui couvrait moins
+# que ce qu'il annoncait, sans le dire.)
+#
+# Ce que ca coute : la sonde 41 peut accuser quelqu'un sans jamais dire ce qu'elle MONTRE ni
+# ce qu'elle NE PROUVE PAS. Dans un outil qu'un moderateur pointe sur la machine d'un inconnu,
+# c'est la phrase qui separe un indice d'une accusation.
+
+function Get-IdsQuiPeuventAccuser {
+    param([string]$Chemin)
+    $tok = $null; $err = $null
+    $ast = [System.Management.Automation.Language.Parser]::ParseFile($Chemin, [ref]$tok, [ref]$err)
+    $sondes = $ast.FindAll({
+        param($n)
+        $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -like 'Probe-*'
+    }, $true)
+
+    $ids = New-Object System.Collections.Generic.List[string]
+    foreach ($f in $sondes) {
+        # Une sonde qui ne sait rendre ni WARN ni FLAG n'accuse personne : elle informe.
+        $texte = $f.Extent.Text
+        if (($texte -notmatch "'WARN'") -and ($texte -notmatch "'FLAG'")) { continue }
+
+        foreach ($c in $f.FindAll({
+            param($n) $n -is [System.Management.Automation.Language.CommandAst]
+        }, $true)) {
+            if ($c.GetCommandName() -ne 'New-ProbeResult') { continue }
+            for ($i = 0; $i -lt $c.CommandElements.Count - 1; $i++) {
+                $e = $c.CommandElements[$i]
+                if ($e -is [System.Management.Automation.Language.CommandParameterAst] -and $e.ParameterName -eq 'Id') {
+                    $v = $c.CommandElements[$i + 1]
+                    if ($v -is [System.Management.Automation.Language.StringConstantExpressionAst]) {
+                        $ids.Add($v.Value)
+                    }
+                }
+            }
+        }
+    }
+    , ($ids | Select-Object -Unique | Sort-Object)
+}
+
+Test-Case "SONDES : chaque sonde qui peut accuser a son sens, liste DEDUITE du code" {
+    $ids = Get-IdsQuiPeuventAccuser -Chemin $ScriptPath
+    if ($ids.Count -lt 20) {
+        Write-Host ("      -> seulement {0} sondes deduites : le garde ne garde plus rien" -f $ids.Count) -ForegroundColor DarkYellow
+        return $false
+    }
+    $manquants = @($ids | Where-Object {
+        -not $script:ProbeMeaning.ContainsKey($_) `
+        -or [string]::IsNullOrWhiteSpace($script:ProbeMeaning[$_].Shows) `
+        -or [string]::IsNullOrWhiteSpace($script:ProbeMeaning[$_].ProvesNot)
+    })
+    if ($manquants) { Write-Host ("      -> sans sens: {0}" -f ($manquants -join ', ')) -ForegroundColor DarkYellow }
+    ($manquants.Count -eq 0)
+}
+
+Test-Case "SONDES : la deduction couvre AU MOINS ce que la liste ecrite couvrait" {
+    # Le garde ne doit pas remplacer 26 identifiants par 3. On compare a l'ancienne liste :
+    # elle reste le plancher, la deduction fait le reste.
+    $ancienne = @('IDENT','WINAGE','USN','DELFILES','EXEC','SHIMCACHE','PCA','PREFETCH','PROC',
+                  'PERSIST','EVTLOG','BROWSER','DNS','HARDWARE','DMAPCI','NET','CHEATS','INPUT',
+                  'INJECT','CILOG')
+    $ids = Get-IdsQuiPeuventAccuser -Chemin $ScriptPath
+    $perdus = @($ancienne | Where-Object { $_ -notin $ids })
+    if ($perdus) { Write-Host ("      -> perdus: {0}" -f ($perdus -join ', ')) -ForegroundColor DarkYellow }
+    ($perdus.Count -eq 0)
+}
+
+Test-Case "SONDES : le garde VOIT une sonde neuve qui accuse sans expliquer (mutation)" {
+    # Un garde qui ne tombe jamais est decoratif. On greffe une sonde qui rend FLAG sous un
+    # identifiant inconnu de ProbeMeaning, dans une COPIE, et il doit la nommer.
+    $copie = Join-Path $work 'DexCheck-sonde-mutante.ps1'
+    $src = Get-Content -LiteralPath $ScriptPath -Raw -Encoding UTF8
+    $greffe = "function Probe-Mutante {" + [Environment]::NewLine +
+              "    New-ProbeResult -Id 'MUTANTE' -Name 'sonde neuve' -Status 'FLAG' -Severity 2" + [Environment]::NewLine +
+              "}" + [Environment]::NewLine
+    Set-Content -LiteralPath $copie -Value ($greffe + $src) -Encoding UTF8
+
+    $ids = Get-IdsQuiPeuventAccuser -Chemin $copie
+    ($ids -contains 'MUTANTE') -and (-not $script:ProbeMeaning.ContainsKey('MUTANTE'))
+}
+
 Write-Host "==================================================================" -ForegroundColor Cyan
 Write-Host (" BILAN : {0} PASS / {1} FAIL" -f $script:Pass, $script:Fail) -ForegroundColor $(if ($script:Fail -eq 0) { 'Green' } else { 'Red' })
 Write-Host "==================================================================" -ForegroundColor Cyan
