@@ -25,12 +25,28 @@ if ([string]::IsNullOrWhiteSpace($ScriptPath)) {
 $ErrorActionPreference = 'Continue'
 $script:Pass = 0
 $script:Fail = 0
+$script:Skip = 0
 
+# 🔴 UN CONTROLE SAUTE N'EST PAS UN CONTROLE REUSSI (18/09/2026).
+#
+# Le test PSScriptAnalyzer rendait `$true` quand le module est absent : il s'affichait
+# **[PASS]** et comptait dans le bilan, alors qu'il n'avait RIEN regarde. Et il est absent
+# partout — ni sur cette machine, ni sur le runner de la CI, qui ne l'installe pas. Une
+# analyse statique qui n'a jamais tourne, comptee comme une reussite, dans un outil dont le
+# metier est de ne pas accuser a tort.
+#
+# Un corps peut desormais rendre la chaine 'SKIP' : le controle est dit NON FAIT, compte a
+# part, et le bilan le repete. Ce n'est pas un echec — c'est un « je n'ai pas regarde », et
+# ce depot a pour regle de nommer ce qu'il ne sait pas.
 function Test-Case {
     param([string]$Name, [scriptblock]$Body)
     try {
         $ok = & $Body
-        if ($ok) { $script:Pass++; Write-Host ("  [PASS] {0}" -f $Name) -ForegroundColor Green }
+        if ($ok -is [string] -and $ok -eq 'SKIP') {
+            $script:Skip++
+            Write-Host ("  [SKIP] {0}  -- NON VERIFIE" -f $Name) -ForegroundColor DarkYellow
+        }
+        elseif ($ok) { $script:Pass++; Write-Host ("  [PASS] {0}" -f $Name) -ForegroundColor Green }
         else     { $script:Fail++; Write-Host ("  [FAIL] {0}" -f $Name) -ForegroundColor Red }
     } catch {
         $script:Fail++
@@ -66,7 +82,10 @@ Test-Case "Parse sans erreur (Parser::ParseFile)" {
 }
 
 Test-Case "PSScriptAnalyzer : aucune erreur de severite Error (si dispo)" {
-    if (-not (Get-Module -ListAvailable -Name PSScriptAnalyzer)) { Write-Host "      (PSScriptAnalyzer absent -> skip, non bloquant)" -ForegroundColor DarkGray; return $true }
+    if (-not (Get-Module -ListAvailable -Name PSScriptAnalyzer)) {
+        Write-Host "      -> module absent : l'analyse statique n'a PAS eu lieu (ni ici, ni en CI)" -ForegroundColor DarkYellow
+        return 'SKIP'
+    }
     $issues = Invoke-ScriptAnalyzer -Path $ScriptPath -Severity Error -ErrorAction SilentlyContinue
     if ($issues) { $issues | ForEach-Object { Write-Host ("      -> {0} l.{1}" -f $_.RuleName, $_.Line) -ForegroundColor DarkYellow } }
     (-not $issues)
@@ -2268,7 +2287,11 @@ Test-Case "SONDES : le garde VOIT un registre qui grandit (mutation)" {
 }
 
 Write-Host "==================================================================" -ForegroundColor Cyan
-Write-Host (" BILAN : {0} PASS / {1} FAIL" -f $script:Pass, $script:Fail) -ForegroundColor $(if ($script:Fail -eq 0) { 'Green' } else { 'Red' })
+Write-Host (" BILAN : {0} PASS / {1} FAIL / {2} NON VERIFIE" -f $script:Pass, $script:Fail, $script:Skip) -ForegroundColor $(if ($script:Fail -eq 0) { 'Green' } else { 'Red' })
+if ($script:Skip -gt 0) {
+    # Un controle non fait doit se voir dans le bilan, sinon il disparait dans un nombre vert.
+    Write-Host (" {0} controle(s) NON VERIFIE(S) : ils ne prouvent rien." -f $script:Skip) -ForegroundColor DarkYellow
+}
 Write-Host "==================================================================" -ForegroundColor Cyan
 try { Remove-Item $work -Recurse -Force -ErrorAction SilentlyContinue } catch { }
 exit $script:Fail
