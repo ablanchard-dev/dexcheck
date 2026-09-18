@@ -35,6 +35,24 @@ $ErrorActionPreference = 'Stop'
 try { [Console]::OutputEncoding = [System.Text.Encoding]::UTF8 } catch { }
 
 $script:Version  = '1.2.0'
+
+# La sortie va-t-elle a l'ecran, ou dans un fichier / un tuyau ?
+#
+# 🔴 Mesure du 18/09/2026. La ligne de progression de chaque sonde est ecrite sans saut de
+# ligne, puis EFFACEE par un retour chariot + 78 espaces + retour chariot. A l'ecran c'est
+# exactement ce qu'il faut : le modo voit defiler le direct, et c'est l'argument central du
+# produit. Rediriges, ces retours chariot deviennent des SAUTS DE LIGNE :
+#
+#     [  3/38] Age de Windows ...          <- la progression, censee etre effacee
+#                                          <- les 78 espaces de l'effacement
+#      3/38 [ OK ] Age de Windows ...      <- le vrai resultat
+#
+# Trois lignes par sonde au lieu d'une. Mesure sur un run reel redirige : 133 lignes, dont
+# **76 d'effacement** — plus de la moitie du fichier. Un modo qui capture le check pour le
+# partager envoie ca.
+#
+# On ne SUPPRIME donc pas le direct : on ne l'ecrit que la ou il s'efface vraiment.
+$script:ASortieRedirigee = try { [Console]::IsOutputRedirected } catch { $false }
 # Empreinte du script lui-meme, calculee au lancement et imprimee dans le rapport.
 # `n/a` si le script est dot-source ou colle dans la console (pas de chemin sur disque) :
 # on prefere le dire plutot qu'afficher une valeur qui ne veut rien dire.
@@ -3757,8 +3775,11 @@ function Invoke-DexCheck {
     Write-Host ("   {0} sondes, lecture seule. Chaque ligne = une sonde terminee." -f $probes.Count) -ForegroundColor DarkGray
     foreach($p in $probes){
         $idx++
-        # ligne de progression ecrasee par le resultat : le joueur/modo voit ce qui tourne, jamais un ecran fige
-        Write-Host ("  [{0,2}/{1}] {2} ..." -f $idx, $probes.Count, $p.Name) -ForegroundColor DarkGray -NoNewline
+        # ligne de progression ecrasee par le resultat : le joueur/modo voit ce qui tourne, jamais un ecran fige.
+        # Rediriges, le retour chariot ne rature rien : il saute une ligne. On se tait alors.
+        if (-not $script:ASortieRedirigee) {
+            Write-Host ("  [{0,2}/{1}] {2} ..." -f $idx, $probes.Count, $p.Name) -ForegroundColor DarkGray -NoNewline
+        }
         $r = $null
         try {
             $r = & $p.Fn
@@ -3766,7 +3787,7 @@ function Invoke-DexCheck {
             $r = New-ProbeResult -Id 'ERR' -Name $p.Name -Status 'ERROR' -Severity 1 -Summary ("Exception: " + $_.Exception.Message)
         }
         if ($null -eq $r) { $r = New-ProbeResult -Id 'ERR' -Name $p.Name -Status 'ERROR' -Severity 1 -Summary 'Aucun resultat retourne' }
-        Write-Host ("`r" + (' ' * 78) + "`r") -NoNewline
+        if (-not $script:ASortieRedirigee) { Write-Host ("`r" + (' ' * 78) + "`r") -NoNewline }
         Write-ProbeLine $r -Index $idx -Total $probes.Count
         $results.Add($r)
     }

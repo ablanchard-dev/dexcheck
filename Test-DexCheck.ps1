@@ -694,16 +694,49 @@ $psExe = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.e
 if (-not (Test-Path $psExe)) { $psExe = 'powershell.exe' }
 
 function Invoke-Run {
-    param([string[]]$ExtraArgs, [string]$OutDir)
+    param([string[]]$ExtraArgs, [string]$OutDir, [string]$CaptureTo)
     New-Item -ItemType Directory -Force $OutDir | Out-Null
     $a = @('-NoProfile','-ExecutionPolicy','Bypass','-File', $ScriptPath, '-NoElevate','-NoPause','-OutputDir', $OutDir) + $ExtraArgs
-    & $psExe @a | Out-Null
+    if ($CaptureTo) { & $psExe @a *> $CaptureTo } else { & $psExe @a | Out-Null }
     return $LASTEXITCODE
 }
 
 $normalDir = Join-Path $work 'normal'
-$code = Invoke-Run -ExtraArgs @() -OutDir $normalDir
+$sortieCapturee = Join-Path $work 'sortie-redirigee.txt'
+$code = Invoke-Run -ExtraArgs @() -OutDir $normalDir -CaptureTo $sortieCapturee
 Test-Case "Run normal : exit 0" { $code -eq 0 }
+
+# 🔴 Mesure du 18/09/2026, sur un run reel REDIRIGE : 133 lignes, dont **76 d'effacement**.
+# La ligne de progression de chaque sonde est ecrite sans saut de ligne puis effacee par un
+# retour chariot. A l'ecran c'est le direct que le modo regarde — l'argument central du
+# produit. Rediriges, ces retours chariot deviennent des SAUTS DE LIGNE : trois lignes par
+# sonde au lieu d'une, et plus de la moitie du fichier ne dit rien.
+#
+# Un modo qui capture le check pour le partager envoyait ca. Le produit se tait desormais
+# quand la sortie ne s'efface pas — et ce controle empeche que le direct revienne la ou il
+# ne peut pas s'effacer.
+$lignesCapturees = @(Get-Content -LiteralPath $sortieCapturee -ErrorAction SilentlyContinue)
+
+Test-Case "Sortie redirigee : la capture existe et n'est pas vide" {
+    $lignesCapturees.Count -gt 10
+}
+
+Test-Case "Sortie redirigee : aucune ligne de progression (elle ne s'effacerait pas)" {
+    $restantes = @($lignesCapturees | Where-Object { $_ -match '\.\.\.\s*$' })
+    if ($restantes.Count -gt 0) {
+        Write-Host ("      -> {0} ligne(s) de progression dans un flux redirige" -f $restantes.Count) -ForegroundColor DarkYellow
+    }
+    $restantes.Count -eq 0
+}
+
+Test-Case "Sortie redirigee : aucune ligne d'effacement (que des espaces)" {
+    @($lignesCapturees | Where-Object { $_ -match '^\s{40,}$' }).Count -eq 0
+}
+
+Test-Case "Sortie redirigee : le VERDICT y est toujours" {
+    # Le contrepoids : se taire ne doit pas vouloir dire ne plus rien dire.
+    ($lignesCapturees -join "`n") -match 'VERDICT'
+}
 $txt = @(Get-ChildItem $normalDir -Filter '*.txt' -ErrorAction SilentlyContinue)
 $html = @(Get-ChildItem $normalDir -Filter '*.html' -ErrorAction SilentlyContinue)
 Test-Case "Run normal : rapport .txt + .html generes" { $txt.Count -ge 1 -and $html.Count -ge 1 }
