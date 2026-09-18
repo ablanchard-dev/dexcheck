@@ -2148,6 +2148,92 @@ Test-Case "SONDES : le garde VOIT une sonde neuve qui accuse sans expliquer (mut
     ($ids -contains 'MUTANTE') -and (-not $script:ProbeMeaning.ContainsKey('MUTANTE'))
 }
 
+# ---------------------------------------------------------------------------
+Section "P. REVUE 18/09 : le nombre de sondes ANNONCE se deduit du produit"
+
+# 🔴 Mesure du 18/09/2026, en LANCANT l'outil : il imprime « 38 sondes, lecture seule ».
+# `PROBES.md` dit « 38 probes, +2 in -Deep ». Le README, lui, disait « 40 read-only probes »
+# sans qualificatif, dans la section « What it looks at » que quelqu'un lit AVANT de lancer
+# quoi que ce soit. 40 est le total AVEC `-Deep` presente comme le defaut.
+#
+# Trois chiffres circulaient : 40 fonctions `Probe-*` definies, 38 enregistrees par defaut,
+# +2 sous `-Deep`. Un chiffre publie ecrit a la main prend du retard des la sonde suivante ;
+# celui-ci se deduit desormais du registre, et le README ne peut plus deriver en silence.
+
+function Get-CompteDesSondes {
+    param([string]$Chemin)
+    $tok = $null; $err = $null
+    $ast = [System.Management.Automation.Language.Parser]::ParseFile($Chemin, [ref]$tok, [ref]$err)
+    $affectations = $ast.FindAll({
+        param($n)
+        $n -is [System.Management.Automation.Language.AssignmentStatementAst] -and
+        $n.Left.Extent.Text -eq '$probes'
+    }, $true)
+    $base = 0; $deep = 0
+    foreach ($a in $affectations) {
+        $entrees = @($a.Right.FindAll({
+            param($n) $n -is [System.Management.Automation.Language.HashtableAst]
+        }, $true)).Count
+        if ($a.Operator -eq 'Equals') { $base += $entrees } else { $deep += $entrees }
+    }
+    @{ Base = $base; Deep = $deep; Total = $base + $deep }
+}
+
+Test-Case "SONDES : le registre lui-meme donne un compte credible" {
+    $c = Get-CompteDesSondes -Chemin $ScriptPath
+    # Sans ce plancher, un registre que l'AST ne sait plus lire rendrait 0 = 0 partout, et les
+    # deux tests suivants passeraient au vert en ne comparant rien.
+    ($c.Base -ge 20) -and ($c.Deep -ge 1)
+}
+
+Test-Case "README : le nombre de sondes annonce est celui que l'outil IMPRIME" {
+    $c = Get-CompteDesSondes -Chemin $ScriptPath
+    $readme = Get-Content -LiteralPath (Join-Path (Split-Path -Parent $ScriptPath) 'README.md') -Raw -Encoding UTF8
+    $m = [regex]::Match($readme, '(?m)^\s*(\d+)\s+read-only probes')
+    if (-not $m.Success) {
+        Write-Host "      -> la phrase « N read-only probes » a disparu du README" -ForegroundColor DarkYellow
+        return $false
+    }
+    $annonce = [int]$m.Groups[1].Value
+    if ($annonce -ne $c.Base) {
+        Write-Host ("      -> README annonce {0}, le produit en enregistre {1} par defaut (+{2} en -Deep)" -f $annonce, $c.Base, $c.Deep) -ForegroundColor DarkYellow
+        return $false
+    }
+    $true
+}
+
+Test-Case "README : l'exemple de sortie est etiquete -Deep, donc il montre le total" {
+    $c = Get-CompteDesSondes -Chemin $ScriptPath
+    $readme = Get-Content -LiteralPath (Join-Path (Split-Path -Parent $ScriptPath) 'README.md') -Raw -Encoding UTF8
+    $m = [regex]::Match($readme, '\((\d+)\s+sondes\)')
+    if (-not $m.Success) { return $true }   # plus d'exemple colle : rien a garder
+    ([int]$m.Groups[1].Value -eq $c.Total)
+}
+
+Test-Case "PROBES.md : les deux chiffres sont ceux du registre" {
+    $c = Get-CompteDesSondes -Chemin $ScriptPath
+    $doc = Get-Content -LiteralPath (Join-Path (Split-Path -Parent $ScriptPath) 'PROBES.md') -Raw -Encoding UTF8
+    $m = [regex]::Match($doc, '(\d+)\s+probes[^.\r\n]*\+\s*(\d+)')
+    if (-not $m.Success) {
+        Write-Host "      -> PROBES.md ne dit plus « N probes, +M in -Deep »" -ForegroundColor DarkYellow
+        return $false
+    }
+    ([int]$m.Groups[1].Value -eq $c.Base) -and ([int]$m.Groups[2].Value -eq $c.Deep)
+}
+
+Test-Case "SONDES : le garde VOIT un registre qui grandit (mutation)" {
+    # Une sonde ajoutee au registre doit rendre le chiffre du README faux. Sans ca, le garde
+    # ne garde qu'une egalite qui se trouve vraie aujourd'hui.
+    $copie = Join-Path $work 'DexCheck-registre-mutant.ps1'
+    $src = Get-Content -LiteralPath $ScriptPath -Raw -Encoding UTF8
+    $ajout = "        @{ Name='sonde greffee'; Fn=`${function:Probe-Identity} }" + [Environment]::NewLine + "    )"
+    Set-Content -LiteralPath $copie -Value ($src -replace '(?m)^\s{4}\)\r?$', $ajout) -Encoding UTF8
+
+    $avant = Get-CompteDesSondes -Chemin $ScriptPath
+    $apres = Get-CompteDesSondes -Chemin $copie
+    ($apres.Base -gt $avant.Base)
+}
+
 Write-Host "==================================================================" -ForegroundColor Cyan
 Write-Host (" BILAN : {0} PASS / {1} FAIL" -f $script:Pass, $script:Fail) -ForegroundColor $(if ($script:Fail -eq 0) { 'Green' } else { 'Red' })
 Write-Host "==================================================================" -ForegroundColor Cyan

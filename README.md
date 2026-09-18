@@ -42,7 +42,7 @@ what the alert means and its last pieces of evidence (file name, date, source).
 
 ## What it looks at
 
-40 read-only probes, grouped:
+38 read-only probes, grouped (plus 2 more with `-Deep`, for 40 in total):
 
 - **Traces that survive deletion**: USN journal (deleted files), Prefetch, BAM/DAM,
   UserAssist, Shimcache, PCA, MuiCache, WER crashes, Defender detection history,
