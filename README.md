@@ -83,12 +83,14 @@ Each probe returns `OK / INFO / WARN / FLAG`, rolled up to
 
 No client-side check is conclusive. DexCheck catches the careless cheater and the
 player who wiped just before the check. It does not see a second PC, a DMA card
-with spoofed firmware, a radar in a browser tab, or a freshly imaged OS. The visual
-setup check is required, not optional.
+with spoofed firmware, a radar in a browser tab, or a freshly imaged OS. An aimbot
+by vision is only caught while its Python stack sits on this PC: run from a second
+PC through a capture card and a kmbox/makcu, it leaves nothing here but the USB
+device. The visual setup check is required, not optional.
 
 ## Tests
 
-`Test-DexCheck.ps1`, run in CI on Windows PowerShell 5.1 (270+ cases): detection
+`Test-DexCheck.ps1`, run in CI on Windows PowerShell 5.1 (370+ cases): detection
 logic, verdict mapping, real runs, and for each advanced probe a planted
 true-positive plus a clean-PC case built from values measured on a real machine.
 The deleted-file detection is proven end to end: the test deletes a uniquely named
