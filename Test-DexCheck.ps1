@@ -458,6 +458,23 @@ Test-Case "ConvertFrom-PcaLaunchDic : null / vide => 0 entree (pas de crash)" {
     ((ConvertFrom-PcaLaunchDic $null).Count -eq 0) -and ((ConvertFrom-PcaLaunchDic @()).Count -eq 0)
 }
 
+# --- PcaGeneralDb0/1.txt (Win11 22H2+) : chemin + NOM DE PRODUIT + editeur (format mesure le 08/10) ---
+$pcaGen = @(
+    '2025-04-09 23:37:46.687|2|%USERPROFILE%\AppData\Local\Temp\IIFAE84.tmp\SetupSerialIO.exe|intel(r) serial io|intel corporation|4.0.2800.4|00068555|Abnormal process exit with code 0xbc2',
+    '2026-10-01 20:11:02.100|2|%USERPROFILE%\Downloads\a.exe|engineowning loader|eo|1.0|0000|Abnormal process exit with code 0x1',
+    'ligne cassee sans champs',
+    ''
+)
+$pcaGenE = ConvertFrom-PcaGeneralDb $pcaGen
+Test-Case "ConvertFrom-PcaGeneralDb : 2 entrees, chemin + produit + editeur + date (ligne cassee ignoree)" {
+    ($pcaGenE.Count -eq 2) -and ($pcaGenE[0].Path -like '*SetupSerialIO.exe') -and ($pcaGenE[0].Product -eq 'intel(r) serial io') -and
+    ($pcaGenE[0].Company -eq 'intel corporation') -and ($pcaGenE[0].Time -is [datetime]) -and ($pcaGenE[0].Time.Year -eq 2025)
+}
+Test-Case "PcaGeneralDb : un loader RENOMME 'a.exe' est trahi par son NOM DE PRODUIT ; l'installeur Intel reste propre" {
+    $flag = Get-CheatFlagPatterns
+    (Test-AnyWord (Get-PcaSearchText $pcaGenE[1]) $flag) -and -not (Test-AnyWord (Get-PcaSearchText $pcaGenE[0]) $flag)
+}
+
 # --- Corbeille : parseur pur des fichiers $I (chemin d'origine + heure de suppression) ---
 function New-RecycleInfoBytes([int]$Version, [string]$Path, [long]$Size, [datetime]$DeletedUtc) {
     $ms = New-Object IO.MemoryStream; $bw = New-Object IO.BinaryWriter($ms)

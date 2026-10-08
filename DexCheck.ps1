@@ -1202,35 +1202,67 @@ function ConvertFrom-PcaLaunchDic {
     return ,$out
 }
 
+function ConvertFrom-PcaGeneralDb {
+    # PUR. PcaGeneralDb0/1.txt (meme dossier, UTF-16) : temps|type|chemin|PRODUIT|EDITEUR|version|id|message.
+    # Le nom de produit vient des metadonnees de l'exe : renommer 'EngineOwningLoader.exe' en 'a.exe' ne le
+    # change pas. Format mesure le 08/10 sur Win11 (fichier remontant a 04/2025). Sources : Sygnia, A. Fortuna.
+    param([string[]]$Lines)
+    $out = New-Object System.Collections.Generic.List[object]
+    $inv = [Globalization.CultureInfo]::InvariantCulture
+    $style = [Globalization.DateTimeStyles]::AssumeUniversal
+    foreach ($l in @($Lines)) {
+        $f = ([string]$l).Split('|')
+        if ($f.Count -lt 5 -or [string]::IsNullOrWhiteSpace($f[2])) { continue }
+        $dt = [datetime]::MinValue; $t = $null
+        if ([datetime]::TryParseExact($f[0].Trim(), 'yyyy-MM-dd HH:mm:ss.fff', $inv, $style, [ref]$dt)) { $t = $dt }
+        $out.Add([pscustomobject]@{ Time = $t; Path = $f[2]; Product = $f[3]; Company = $f[4] })
+    }
+    return ,$out
+}
+
+function Get-PcaSearchText {
+    # PUR. Ce qu'on compare aux noms de cheat : chemin + produit + editeur (PcaAppLaunchDic n'a que le chemin).
+    param($Entry)
+    $p = $Entry.PSObject.Properties
+    (@([string]$Entry.Path) + @(foreach ($n in 'Product','Company') { if ($p[$n]) { [string]$p[$n].Value } })) -join ' | '
+}
+
 function Probe-Pca {
     # PCA (Program Compatibility Assistant) Win11 22H2+ : PcaAppLaunchDic.txt = chemin +
     # DERNIERE execution par binaire. Nouvel artefact d'execution qui SURVIT a la suppression
     # du binaire, et qui logue AUSSI les exe lances depuis une CLE USB / un partage reseau.
     # Complement de BAM/DAM/UserAssist/Shimcache. En general lisible SANS admin (bonus en mode degrade).
     $details = New-Object System.Collections.Generic.List[string]
-    $file = Join-Path $env:SystemRoot 'appcompat\pca\PcaAppLaunchDic.txt'
-    if (-not (Test-Path -LiteralPath $file)) {
-        return (New-ProbeResult -Id 'PCA' -Name 'PCA lancements (Win11, anti-wipe)' -Status 'NA' -Severity 0 -Summary "PcaAppLaunchDic absent (Windows < 11 22H2 ou PCA inactif)" -Details @("$file introuvable."))
+    $dir = Join-Path $env:SystemRoot 'appcompat\pca'
+    $file = Join-Path $dir 'PcaAppLaunchDic.txt'
+    $entries = New-Object System.Collections.Generic.List[object]
+    $why = New-Object System.Collections.Generic.List[string]
+    if (Test-Path -LiteralPath $file) {
+        try { foreach ($e in (ConvertFrom-PcaLaunchDic ([System.IO.File]::ReadAllLines($file, [System.Text.Encoding]::GetEncoding(1252))))) { $entries.Add($e) } }
+        catch { $why.Add("PcaAppLaunchDic illisible : $($_.Exception.Message)") }
+    } else { $why.Add("$file introuvable.") }
+    $nDic = $entries.Count; $nGen = 0
+    foreach ($g in 'PcaGeneralDb0.txt','PcaGeneralDb1.txt') {
+        $gp = Join-Path $dir $g
+        if (-not (Test-Path -LiteralPath $gp)) { continue }
+        try { foreach ($e in (ConvertFrom-PcaGeneralDb ([System.IO.File]::ReadAllLines($gp, [System.Text.Encoding]::Unicode)))) { $entries.Add($e); $nGen++ } }
+        catch { $why.Add("$g illisible : $($_.Exception.Message)") }
     }
-    $lines = $null
-    try { $lines = [System.IO.File]::ReadAllLines($file, [System.Text.Encoding]::GetEncoding(1252)) } catch {
-        return (New-ProbeResult -Id 'PCA' -Name 'PCA lancements (Win11, anti-wipe)' -Status 'NA' -Severity 0 -Summary "PcaAppLaunchDic illisible" -Details @($_.Exception.Message))
-    }
-    $entries = ConvertFrom-PcaLaunchDic $lines
+    foreach ($w in $why) { $details.Add($w) }
     $total = $entries.Count
-    $details.Add("Lancements PCA lus : $total (chemin + derniere execution). Survit a la suppression du binaire ; capture AUSSI les exe lances depuis une cle USB ou un partage reseau.")
     if ($total -eq 0) {
-        return (New-ProbeResult -Id 'PCA' -Name 'PCA lancements (Win11, anti-wipe)' -Status 'NA' -Severity 0 -Summary "Aucun lancement PCA lisible" -Details $details)
+        return (New-ProbeResult -Id 'PCA' -Name 'PCA lancements (Win11, anti-wipe)' -Status 'NA' -Severity 0 -Summary "Aucun lancement PCA lisible (Windows < 11 22H2, PCA inactif ou fichiers illisibles)" -Details $details)
     }
+    $details.Add("Lancements PCA lus : $nDic dans PcaAppLaunchDic (chemin + derniere execution) + $nGen dans PcaGeneralDb (chemin + NOM DE PRODUIT + editeur : un exe renomme garde son nom de produit). Survit a la suppression du binaire ; capture AUSSI les exe lances depuis une cle USB ou un partage reseau.")
     $flagPat = Get-CheatFlagPatterns
     $warnPat = @($script:CheatWarnWords)
-    $flagHits = @($entries | Where-Object { Test-AnyWord ([string]$_.Path) $flagPat })
-    $warnHits = @($entries | Where-Object { (Test-AnyWord ([string]$_.Path) $warnPat) -and -not (Test-AnyWord ([string]$_.Path) $flagPat) })
+    $flagHits = @($entries | Where-Object { Test-AnyWord (Get-PcaSearchText $_) $flagPat })
+    $warnHits = @($entries | Where-Object { $txt = Get-PcaSearchText $_; (Test-AnyWord $txt $warnPat) -and -not (Test-AnyWord $txt $flagPat) })
     if ($flagHits.Count -gt 0) {
         $details.Add("LANCEMENTS AU NOM DE CHEAT (distinctif, a survecu a la suppression) :")
         foreach ($h in ($flagHits | Sort-Object { $_.Time } -Descending | Select-Object -First 25)) {
             $ts = if ($null -ne $h.Time) { '{0:yyyy-MM-dd HH:mm}' -f $h.Time } else { 'date n/a' }
-            $details.Add(("  {0}  {1}" -f $ts, $h.Path))
+            $details.Add(("  {0}  {1}" -f $ts, (Get-PcaSearchText $h)))
         }
         return (New-ProbeResult -Id 'PCA' -Name 'PCA lancements (Win11, anti-wipe)' -Status 'FLAG' -Severity 2 -Summary "$($flagHits.Count) lancement(s) PCA au nom de cheat distinctif" -Details $details)
     }
@@ -1238,7 +1270,7 @@ function Probe-Pca {
         $details.Add("LANCEMENTS AU NOM GENERIQUE (loader/cheat/skript... dual-use, a verifier) :")
         foreach ($h in ($warnHits | Sort-Object { $_.Time } -Descending | Select-Object -First 25)) {
             $ts = if ($null -ne $h.Time) { '{0:yyyy-MM-dd HH:mm}' -f $h.Time } else { 'date n/a' }
-            $details.Add(("  {0}  {1}" -f $ts, $h.Path))
+            $details.Add(("  {0}  {1}" -f $ts, (Get-PcaSearchText $h)))
         }
         return (New-ProbeResult -Id 'PCA' -Name 'PCA lancements (Win11, anti-wipe)' -Status 'WARN' -Severity 1 -Summary "$($warnHits.Count) lancement(s) PCA au nom generique (mod-loader ?) - a verifier" -Details $details)
     }
