@@ -45,9 +45,9 @@ if %errorlevel% neq 0 (
 
 cd /d "%~dp0"
 
-rem Retire l'etiquette "venu d'internet" (Mark-of-the-Web) de tout le dossier ->
-rem plus d'avertissement SmartScreen, sans aucune signature de code.
-powershell -NoProfile -ExecutionPolicy Bypass -Command "Get-ChildItem -LiteralPath '%~dp0' -Recurse -Force -ErrorAction SilentlyContinue | Unblock-File -ErrorAction SilentlyContinue" >nul 2>&1
+rem Aucun Unblock-File : retirer la marque "venu d'internet" du dossier effacerait celle
+rem des fichiers du joueur (dossier extrait dans Telechargements) avant que la sonde
+rem Mark-of-the-Web les lise. -ExecutionPolicy Bypass suffit a lancer le script.
 
 echo.
 echo   DEXCHECK - PC CHECK

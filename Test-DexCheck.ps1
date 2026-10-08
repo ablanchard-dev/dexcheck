@@ -271,7 +271,7 @@ Test-Case "Get-MeaningLines : WARN connu => 2 lignes Montre/Ne prouve pas ; OK =
     ($lw.Count -eq 2) -and ($lw[0] -match 'Montre') -and ($lw[1] -match 'prouve') -and (@(Get-MeaningLines $ok).Count -eq 0)
 }
 Test-Case "Get-MeaningLines : Id sans entree => vide (pas de crash)" {
-    (@(Get-MeaningLines (New-ProbeResult -Id 'RECYCLE' -Name r -Status 'WARN' -Severity 1)).Count -eq 0)
+    (@(Get-MeaningLines (New-ProbeResult -Id 'ZZZ_SANS_SENS' -Name r -Status 'WARN' -Severity 1)).Count -eq 0)
 }
 Test-Case "Get-MeaningLines : FLAG (nom distinctif) => formulation FERME, sans hedge dual-use/generique" {
     $ok = $true
@@ -332,6 +332,10 @@ Test-Case "Get-Verdict : 1 FLAG anti-wipe + nettoyage COORDONNE (Defender coupe 
 }
 Test-Case "Get-Verdict : un device (Cronus, FLAG non-anti-wipe) SEUL => SUSPECT jamais ROUGE (presence != execution corroboree)" {
     (Get-Verdict @((New-ProbeResult -Id 'INPUT' -Name i -Status 'FLAG' -Severity 2))) -eq 'SUSPECT'
+}
+Test-Case "Get-Verdict : une sonde qui PLANTE (ERROR) => jamais CLEAN (zone non examinee = A VERIFIER)" {
+    (Get-Verdict @((New-ProbeResult -Id 'PROC' -Name p -Status 'OK' -Severity 0),
+                   (New-ProbeResult -Id 'ERR' -Name 'Prefetch' -Status 'ERROR' -Severity 1 -Summary 'Exception: x'))) -eq 'A VERIFIER'
 }
 Test-Case "Get-Verdict : provider connu (sev 3) => ROUGE inchange ; aucun flag => CLEAN (garde-fous)" {
     ((Get-Verdict @((New-ProbeResult -Id 'CHEATS' -Name c -Status 'FLAG' -Severity 3))) -eq 'ROUGE') -and
@@ -452,6 +456,112 @@ Test-Case "PCA : 'engineowning' (produit) = FLAG, 'fabric_loader' = WARN-pas-FLA
 }
 Test-Case "ConvertFrom-PcaLaunchDic : null / vide => 0 entree (pas de crash)" {
     ((ConvertFrom-PcaLaunchDic $null).Count -eq 0) -and ((ConvertFrom-PcaLaunchDic @()).Count -eq 0)
+}
+
+# --- Corbeille : parseur pur des fichiers $I (chemin d'origine + heure de suppression) ---
+function New-RecycleInfoBytes([int]$Version, [string]$Path, [long]$Size, [datetime]$DeletedUtc) {
+    $ms = New-Object IO.MemoryStream; $bw = New-Object IO.BinaryWriter($ms)
+    $bw.Write([long]$Version); $bw.Write([long]$Size); $bw.Write([long]$DeletedUtc.ToFileTimeUtc())
+    $chars = [Text.Encoding]::Unicode.GetBytes($Path + [char]0)
+    if ($Version -eq 2) { $bw.Write([int]($Path.Length + 1)); $bw.Write($chars) }
+    else { $buf = New-Object byte[] 520; [Array]::Copy($chars, $buf, [Math]::Min(520, $chars.Length)); $bw.Write($buf) }
+    $bw.Flush(); return ,$ms.ToArray()
+}
+$rbDel = [datetime]::new(2026, 10, 1, 21, 15, 0, [DateTimeKind]::Utc)
+$rbV2 = ConvertFrom-RecycleInfo (New-RecycleInfoBytes 2 'D:\jeux\engineowning_loader.exe' 4096 $rbDel)
+$rbV1 = ConvertFrom-RecycleInfo (New-RecycleInfoBytes 1 'C:\Users\x\Desktop\notes.txt' 12 $rbDel)
+Test-Case "ConvertFrom-RecycleInfo : format v2 (Win10+) => chemin d'origine, taille, heure de suppression" {
+    ($null -ne $rbV2) -and ($rbV2.Path -eq 'D:\jeux\engineowning_loader.exe') -and ($rbV2.Size -eq 4096) -and
+    ($rbV2.Deleted -is [datetime]) -and ($rbV2.Deleted.ToUniversalTime() -eq $rbDel)
+}
+Test-Case "ConvertFrom-RecycleInfo : format v1 (Vista-8.1, chemin fixe 520 octets) lu aussi" {
+    ($null -ne $rbV1) -and ($rbV1.Path -eq 'C:\Users\x\Desktop\notes.txt') -and ($rbV1.Size -eq 12)
+}
+Test-Case "ConvertFrom-RecycleInfo : tronque / version inconnue / null => null (pas de crash)" {
+    $bad = New-RecycleInfoBytes 2 'C:\a.exe' 1 $rbDel
+    $bad[0] = 9
+    ($null -eq (ConvertFrom-RecycleInfo $null)) -and ($null -eq (ConvertFrom-RecycleInfo ([byte[]](1..10)))) -and ($null -eq (ConvertFrom-RecycleInfo $bad))
+}
+Test-Case "EVTLOG : journal ABSENT (NoMatchingLogsFound) = NON lisible ; journal vide = lisible ; lecture OK = lisible" {
+    $absent = { throw (New-Object Management.Automation.ErrorRecord((New-Object Exception 'x'), 'NoMatchingLogsFound,Microsoft.PowerShell.Commands.GetWinEventCommand', 'ObjectNotFound', $null)) }
+    $vide   = { throw (New-Object Management.Automation.ErrorRecord((New-Object Exception 'x'), 'NoMatchingEventsFound,Microsoft.PowerShell.Commands.GetWinEventCommand', 'ObjectNotFound', $null)) }
+    $arret  = { throw (New-Object Diagnostics.Eventing.Reader.EventLogException 'service arrete') }
+    (-not (Test-EventLogReadable -LogName 'X' -Reader $absent)) -and (Test-EventLogReadable -LogName 'X' -Reader $vide) -and
+    (-not (Test-EventLogReadable -LogName 'X' -Reader $arret)) -and (Test-EventLogReadable -LogName 'X' -Reader { 1 })
+}
+Test-Case "SHADOW : supprimer un dossier ShadowPlay n'est PAS effacer les points de restauration ; vssadmin/wmic/Win32_ShadowCopy oui" {
+    ((Get-ShadowWipeHits @('Remove-Item C:\Users\x\Videos\ShadowPlay -Recurse', 'del shadow_backup.txt')).Count -eq 0) -and
+    ((Get-ShadowWipeHits @('vssadmin delete shadows /all /quiet', 'wmic shadowcopy delete', 'Get-WmiObject Win32_ShadowCopy | % { $_.Delete() }')).Count -eq 3)
+}
+Test-Case "ANTIFOR : 'eraser' en mot entier (BACKGROUNDERASER.EXE = rien, ERASER.EXE = oui ; bleachbit reste attrape)" {
+    (-not (Test-WipeToolName 'BACKGROUNDERASER.EXE-1A2B3C4D.pf')) -and (-not (Test-WipeToolName 'PHOTOERASER.EXE-11.pf')) -and
+    (Test-WipeToolName 'ERASER.EXE-1A2B3C4D.pf') -and (Test-WipeToolName 'BLEACHBIT.EXE-0F0F.pf')
+}
+Test-Case "PREFETCH : une suite gaming de severite 0 (Razer Synapse, DS4Windows) n'est pas un WARN ; reWASD (sev 1) l'est" {
+    $w = Get-PrefetchWarnPatterns
+    (-not (Test-AnyWord 'RAZER SYNAPSE 3.EXE-1A2B.pf' $w)) -and (-not (Test-AnyWord 'DS4WINDOWS.EXE-1A2B.pf' $w)) -and (Test-AnyWord 'REWASD.EXE-1A2B.pf' $w)
+}
+Test-Case "CHEATS et NET : la regle de nom passe par Test-CheatNameMatch (plus de sous-chaine courte : 'ring-1' dans 'Monitoring-1')" {
+    $kc = ${function:Probe-KnownCheats}.ToString(); $nt = ${function:Probe-Network}.ToString()
+    ($kc -notmatch 'Test-AnyPattern') -and ($nt -notmatch 'Test-AnyPattern') -and (-not (Test-CheatNameMatch 'Monitoring-1' @('ring-1')))
+}
+# --- EVTLOG : un journal vide il y a 400 jours (CCleaner, debloat) ne doit pas suffire a faire ROUGE ---
+Test-Case "EVTLOG : effacement RECENT (< 7 j) = severite 3 (ROUGE) ; ancien = 2 (FLAG, SUSPECT max) ; aucun = 0" {
+    $now = Get-Date
+    ((Get-LogClearSeverity @($now.AddDays(-400)) $now) -eq 2) -and ((Get-LogClearSeverity @($now.AddDays(-400), $now.AddHours(-3)) $now) -eq 3) -and
+    ((Get-LogClearSeverity @() $now) -eq 0) -and ((Get-LogClearSeverity $null $now) -eq 0)
+}
+
+# --- USN : journal SUPPRIME puis RECREE (l'ID du journal = sa date de creation, mesure 08/10) ---
+Test-Case "USN : l'ID de journal fsutil se lit comme une date (0x01dafe0ec76d66f9 = 03/09/2024), FR comme EN" {
+    $fr = @('ID de journal USN   : 0x01dafe0ec76d66f9', 'Premier USN        : 0x00000013ba010000')
+    $en = @('Usn Journal ID   : 0x01dafe0ec76d66f9', 'First Usn        : 0x0')
+    $a = Get-UsnJournalCreated $fr; $b = Get-UsnJournalCreated $en
+    ($a -is [datetime]) -and ($a.Year -eq 2024) -and ($a.Month -eq 9) -and ($a.Day -eq 3) -and ($b -eq $a) -and ($null -eq (Get-UsnJournalCreated @('rien')))
+}
+Test-Case "USN : journal cree il y a 2 jours sur un Windows installe il y a 1 an = recree (prep) ; Windows neuf = normal ; vieux journal = normal" {
+    $now = Get-Date
+    (Test-UsnJournalRecreated -Created $now.AddDays(-2) -InstallDate $now.AddDays(-365) -Now $now) -and
+    (-not (Test-UsnJournalRecreated -Created $now.AddDays(-2) -InstallDate $now.AddDays(-3) -Now $now)) -and
+    (-not (Test-UsnJournalRecreated -Created $now.AddDays(-200) -InstallDate $now.AddDays(-365) -Now $now)) -and
+    (-not (Test-UsnJournalRecreated -Created $null -InstallDate $now.AddDays(-365) -Now $now))
+}
+
+# --- DMAPCI : carte DMA deguisee en SSD NVMe (controleur NVMe demarre sans aucun disque derriere) ---
+Test-Case "DMAPCI : controleur NVMe (CC_0108) demarre SANS disque enfant = orphelin ; avec son disque = rien ; AHCI vide = rien" {
+    $devs = @(
+        [pscustomobject]@{ InstanceId='PCI\VEN_144D&DEV_A80C\1'; Status='OK'; CompatibleIds=@('PCI\VEN_144D&CC_010802','PCI\CC_0108'); Children=@('SCSI\Disk&Ven_NVMe&Prod_Samsung\5&1') }
+        [pscustomobject]@{ InstanceId='PCI\VEN_1987&DEV_5016\2'; Status='OK'; CompatibleIds=@('PCI\CC_010802'); Children=@() }
+        [pscustomobject]@{ InstanceId='PCI\VEN_8086&DEV_7AE2\3'; Status='OK'; CompatibleIds=@('PCI\CC_010601'); Children=@() }
+        [pscustomobject]@{ InstanceId='PCI\VEN_1C5C&DEV_174A\4'; Status='Error'; CompatibleIds=@('PCI\CC_010802'); Children=@() }
+    )
+    $o = @(Get-OrphanNvmeControllers $devs)
+    ($o.Count -eq 1) -and ($o[0].InstanceId -eq 'PCI\VEN_1987&DEV_5016\2') -and (@(Get-OrphanNvmeControllers $null).Count -eq 0)
+}
+
+# --- AIBOT : aimbot par vision (capture d'ecran + YOLO + injection souris) dans un Python local ---
+Test-Case "AIBOT : nom de paquet normalise (dist-info, pyd, dossier) => jeton minuscule" {
+    ((ConvertTo-PyPackageToken 'BetterCam-1.0.0.dist-info') -eq 'bettercam') -and ((ConvertTo-PyPackageToken 'kmNet.cp311-win_amd64.pyd') -eq 'kmnet') -and
+    ((ConvertTo-PyPackageToken 'interception_python-1.1.dist-info') -eq 'interception') -and ((ConvertTo-PyPackageToken 'ultralytics') -eq 'ultralytics')
+}
+Test-Case "AIBOT : capture + YOLO + injection souris dans le MEME Python = FLAG (pile complete d'aimbot)" {
+    $a = Get-AimbotStackAssessment @([pscustomobject]@{ Path='C:\u\venv'; Packages=@('numpy','bettercam','ultralytics','makcu','torch') })
+    ($a.Status -eq 'FLAG') -and ($a.Hits.Count -eq 1)
+}
+Test-Case "AIBOT : un etudiant en IA (torch + ultralytics + mss + pyserial) = OK, rien d'accuse" {
+    (Get-AimbotStackAssessment @([pscustomobject]@{ Path='C:\u\ml'; Packages=@('torch','ultralytics','mss','opencv','serial','onnxruntime') })).Status -eq 'OK'
+}
+Test-Case "AIBOT : capture rapide + YOLO sans injection = WARN ; lib de boitier kmbox seule = WARN ; pieces dans DEUX Python differents = pas FLAG" {
+    ((Get-AimbotStackAssessment @([pscustomobject]@{ Path='a'; Packages=@('dxcam','ultralytics') })).Status -eq 'WARN') -and
+    ((Get-AimbotStackAssessment @([pscustomobject]@{ Path='a'; Packages=@('kmnet') })).Status -eq 'WARN') -and
+    ((Get-AimbotStackAssessment @([pscustomobject]@{ Path='a'; Packages=@('bettercam','ultralytics') }, [pscustomobject]@{ Path='b'; Packages=@('makcu') })).Status -eq 'WARN')
+}
+Test-Case "AIBOT : aucun Python / liste vide => OK sans crash" {
+    ((Get-AimbotStackAssessment @()).Status -eq 'OK') -and ((Get-AimbotStackAssessment $null).Status -eq 'OK')
+}
+Test-Case "Corbeille : nom de cheat distinctif dans un fichier jete = FLAG, fichier banal = rien (Get-RecycleHits)" {
+    $h = Get-RecycleHits @($rbV2, $rbV1)
+    ($h.Flag.Count -eq 1) -and ($h.Flag[0].Path -eq $rbV2.Path) -and ($h.Warn.Count -eq 0)
 }
 
 Test-Case "New-ProbeResult accepte le statut INFO" {
@@ -1327,6 +1437,13 @@ Test-Case "Launcher EXECUTE seul (zip non extrait) => dit d'extraire le zip, pas
 }
 # Retour terrain 16/09 (Alex) : « c'est quoi ce truc mot de passe ou mode approfondi ». Un seul geste :
 # double-clic, UAC, le check COMPLET tourne. Aucune question.
+# Revue 08/10 : le .bat faisait Unblock-File sur TOUT son dossier, recursif. Extrait dans Telechargements,
+# il effacait la marque Mark-of-the-Web des fichiers du joueur AVANT que la sonde MOTW les lise : une
+# ecriture, et une preuve detruite par l'outil lui-meme. Inutile : -ExecutionPolicy Bypass suffit a lancer.
+Test-Case "Launcher : n'efface aucune marque Mark-of-the-Web (pas d'Unblock-File, pas de Zone.Identifier)" {
+    $code = (($script:BatText -split "\r?\n") | Where-Object { $_.Trim() -notmatch '^(?i)rem\b' }) -join "`n"
+    $script:BatText -and ($code -notmatch '(?i)Unblock-File|Zone\.Identifier')
+}
 Test-Case "Launcher : ne pose AUCUNE question (pas de set /p)" {
     $script:BatText -and ($script:BatText -notmatch '(?i)set\s+/p')
 }
@@ -1393,8 +1510,8 @@ Test-Case "Get-EventLogAssessment : un effacement DEJA vu prime sur l'illisibili
 Test-Case "Test-EventLogReadable : un journal LISIBLE (Application) renvoie vrai" {
     (Test-EventLogReadable -LogName 'Application') -eq $true
 }
-Test-Case "Test-EventLogReadable : journal INEXISTANT = 'on a pu regarder', pas un refus" {
-    (Test-EventLogReadable -LogName 'DexCheckJournalQuiNExistePas') -eq $true
+Test-Case "Test-EventLogReadable : journal INEXISTANT = rien n'a ete lu (NoMatchingLogsFound), donc PAS lisible (revue 08/10)" {
+    (Test-EventLogReadable -LogName 'DexCheckJournalQuiNExistePas') -eq $false
 }
 
 # --- Regression : WER (preuve ANTI-WIPE) pouvait conclure "rien" sans avoir rien lu ---
@@ -1543,11 +1660,14 @@ Test-Case "Exactement 4 declencheurs de severite 3 dans le script" {
     $a = ([regex]::Matches($src, 'Severity\s*=\s*3')).Count
     $b = ([regex]::Matches($src, '-Severity\s+3')).Count
     $c = ([regex]::Matches($src, '\$sev\s*=\s*3')).Count
-    ($a + $b + $c) -eq 4
+    # 4e forme depuis le 08/10 : Get-LogClearSeverity rend 3 (effacement de journal de moins de 7 jours).
+    $d = ([regex]::Matches($src, 'return 3\b')).Count
+    ($a + $b + $c + $d) -eq 4
 }
 Test-Case "Les 4 declencheurs sont bien ceux annonces (journaux effaces, testsigning, cheat live, cheat installe)" {
     $src = [IO.File]::ReadAllText($ScriptPath)
-    $journaux    = [regex]::IsMatch($src, '\$sev\s*=\s*3;\s*\$summary\s*=\s*"Journaux d.evenements EFFACES')
+    $journaux    = [regex]::IsMatch($src, 'function Get-LogClearSeverity[\s\S]{0,700}?TotalDays -lt 7[\s\S]{0,80}?return 3') -and
+                   [regex]::IsMatch($src, "sev\s*=\s*Get-LogClearSeverity")
     $testsigning = [regex]::IsMatch($src, "function Get-SystemSecurityAssessment[\s\S]{0,900}?Status='FLAG';\s*Severity=3")
     $cheatLive   = [regex]::IsMatch($src, "-Id 'NET'[^
 ]*-Severity 3")

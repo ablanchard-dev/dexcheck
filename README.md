@@ -25,11 +25,11 @@ Guide joueur : `LANCER-LE-CHECK.txt`. Vérification visuelle du setup (DMA, 2e P
 
 ## What the moderator sees
 
-End of a real run on a clean gaming PC (`-Deep`, 17/09/2026), copied as printed:
+End of a real run on a clean gaming PC (`-Deep`, 08/10/2026), copied as printed:
 
 ```
   ------------------------------------------------------------------
-   BILAN   : 30 OK | 10 INFO | 0 WARN | 0 FLAG | 0 NA   (40 sondes)
+   BILAN   : 32 OK | 9 INFO | 0 WARN | 0 FLAG | 0 NA   (41 sondes)
   ==================================================================
    VERDICT : CLEAN
   ==================================================================
@@ -42,11 +42,14 @@ what the alert means and its last pieces of evidence (file name, date, source).
 
 ## What it looks at
 
-38 read-only probes, grouped (plus 2 more with `-Deep`, for 40 in total):
+39 read-only probes, grouped (plus 2 more with `-Deep`, for 41 in total):
 
 - **Traces that survive deletion**: USN journal (deleted files), Prefetch, BAM/DAM,
   UserAssist, Shimcache, PCA, MuiCache, WER crashes, Defender detection history,
-  download provenance (Mark-of-the-Web).
+  download provenance (Mark-of-the-Web), the Recycle Bin (original path and deletion time).
+- **Aimbot by vision**: a local Python holding fast screen capture + a YOLO detector +
+  a mouse-injection library (makcu, kmbox, Interception). It never touches game memory,
+  so a kernel anti-cheat does not see it, but the stack stays on disk.
 - **What runs now**: processes and command lines, outbound connections, persistence
   (Run keys, scheduled tasks with their arguments, Startup folders, services, WMI
   subscriptions), injection vectors, kernel drivers (BYOVD), refused drivers (Code Integrity log).
@@ -71,8 +74,8 @@ Each probe returns `OK / INFO / WARN / FLAG`, rolled up to
   installers do not raise the verdict.
 - **FLAG needs a distinctive product name** (a known cheat provider), never a
   category word: `aimbot-remover.exe` is not a cheat.
-- **ROUGE** comes from a critical signal (a known cheat running or installed, cleared
-  event logs) or from corroboration: two independent anti-wipe artifacts, or one plus
+- **ROUGE** comes from a critical signal (a known cheat running or installed, event
+  logs cleared in the last 7 days; an older clearing stays SUSPECT at most) or from corroboration: two independent anti-wipe artifacts, or one plus
   a strong clean-up signal. Any other FLAG stays SUSPECT.
 - Every WARN/FLAG says what it shows **and what it does not prove**.
 
