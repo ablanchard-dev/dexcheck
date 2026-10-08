@@ -513,6 +513,17 @@ Test-Case "ScanProcessStrings (C#) : retrouve un chemin UTF-16 dans la memoire d
     $c = @([DexCheckUsnReader]::ScanProcessStrings($PID, [string[]]@('engineowning'), 200))
     @($c | Where-Object { $_ -eq $garde }).Count -ge 1
 }
+Test-Case "ConvertFrom-DpsString : '!!nom.exe!date!taille!' => nom de l'exe ; chaine cassee => rien" {
+    ((ConvertFrom-DpsString '!!engineowning.exe!2025/03/02:10:11:12!1b148!') -eq 'engineowning.exe') -and
+    ((ConvertFrom-DpsString '!!svchost.exe!2045/05/31:04:32:22!1b148![netsvcs] [x]') -eq 'svchost.exe') -and
+    ($null -eq (ConvertFrom-DpsString 'pas une chaine dps')) -and ($null -eq (ConvertFrom-DpsString $null))
+}
+Test-Case "ScanBangStrings (C#) : retrouve une chaine '!!x.exe!...' en memoire (ici dans PowerShell lui-meme)" {
+    Initialize-UsnReader
+    $garde = '!!zzdps' + [guid]::NewGuid().ToString('N').Substring(0, 6) + '.exe!2026/10/08:12:00:00!abc!'
+    $r = @([DexCheckUsnReader]::ScanBangStrings($PID, 1000000))   # le processus de test en contient des milliers
+    @($r | Where-Object { $_ -like "$($garde.Substring(0, 13))*" }).Count -ge 1
+}
 Test-Case "Get-MemoryPathHits : memes regles que partout (FLAG distinctif seulement ; ColdWar, cheat sheet = rien)" {
     $h = @(Get-MemoryPathHits @('c:\users\x\downloads\engineowning_loader.exe', 'c:\users\x\videos\coldwaredit.mp4', 'c:\users\x\downloads\bible-cheat-sheet.pdf'))
     ($h.Count -eq 1) -and ($h[0] -like '*engineowning_loader.exe')

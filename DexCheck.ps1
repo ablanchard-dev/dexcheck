@@ -375,6 +375,50 @@ public static class DexCheckUsnReader {
         } finally { CloseHandle(h); }
         var arr = new string[res.Count]; res.CopyTo(arr); return arr;
     }
+    // ---- Service DPS : chaines "!!nom.exe!date de compilation!taille!" par programme lance depuis le demarrage ----
+    // (pratique des screensharers ; mesure 08/10 : 282 chaines en 0,8 s). DPS tourne en SYSTEM : il faut
+    // ACTIVER SeDebugPrivilege, que le jeton admin porte deja, dans CE processus seulement (rien d'ecrit).
+    [StructLayout(LayoutKind.Sequential, Pack = 1)] struct TOKPRIV { public int Count; public long Luid; public int Attr; }
+    [DllImport("advapi32.dll", SetLastError = true)] static extern bool OpenProcessToken(IntPtr p, int access, out IntPtr tok);
+    [DllImport("advapi32.dll", SetLastError = true)] static extern bool LookupPrivilegeValue(string sys, string name, out long luid);
+    [DllImport("advapi32.dll", SetLastError = true)] static extern bool AdjustTokenPrivileges(IntPtr tok, bool all, ref TOKPRIV n, int len, IntPtr prev, IntPtr ret);
+    [DllImport("kernel32.dll")] static extern IntPtr GetCurrentProcess();
+    public static bool EnableDebugPrivilege() {
+        IntPtr tok; if (!OpenProcessToken(GetCurrentProcess(), 0x28, out tok)) return false;
+        try {
+            long luid; if (!LookupPrivilegeValue(null, "SeDebugPrivilege", out luid)) return false;
+            var tp = new TOKPRIV { Count = 1, Luid = luid, Attr = 2 };
+            return AdjustTokenPrivileges(tok, false, ref tp, 0, IntPtr.Zero, IntPtr.Zero) && Marshal.GetLastWin32Error() == 0;
+        } finally { CloseHandle(tok); }
+    }
+    public static string[] ScanBangStrings(int pid, int max) {
+        var res = new System.Collections.Generic.HashSet<string>();
+        IntPtr h = OpenProcess(0x0400 | 0x0010, false, pid);
+        if (h == IntPtr.Zero) throw new System.ComponentModel.Win32Exception(Marshal.GetLastWin32Error());
+        try {
+            long addr = 0; MBI m;
+            while (res.Count < max && VirtualQueryEx(h, new IntPtr(addr), out m, new IntPtr(Marshal.SizeOf(typeof(MBI)))) != IntPtr.Zero) {
+                long size = m.RegionSize.ToInt64();
+                if (m.State == 0x1000 && (m.Protect & 0x101) == 0 && size < 256L * 1024 * 1024) {
+                    var b = new byte[size]; IntPtr rd;
+                    if (ReadProcessMemory(h, m.BaseAddress, b, new IntPtr(size), out rd)) {
+                        int n = rd.ToInt32(); n -= n % 2;
+                        foreach (var t in new string[] { System.Text.Encoding.ASCII.GetString(b, 0, n), System.Text.Encoding.Unicode.GetString(b, 0, n) }) {
+                            int i = 0;
+                            while ((i = t.IndexOf("!!", i, StringComparison.Ordinal)) >= 0 && res.Count < max) {
+                                int e = i + 2; while (e < t.Length && t[e] >= 0x20 && t[e] < 0x7f && e - i < 260) e++;
+                                string s = t.Substring(i, e - i);
+                                if (s.IndexOf(".exe!", StringComparison.OrdinalIgnoreCase) > 2) res.Add(s);
+                                i = e;
+                            }
+                        }
+                    }
+                }
+                long next = m.BaseAddress.ToInt64() + size; if (next <= addr) break; addr = next;
+            }
+        } finally { CloseHandle(h); }
+        var arr = new string[res.Count]; res.CopyTo(arr); return arr;
+    }
     // Les dossiers OneDrive portent TOUS l'attribut ReparsePoint (revue 08/10 : 843/843) : les sauter rendait la
     // sonde aveugle sur OneDrive\Documents. On les suit ; une boucle de jonction est bornee par la profondeur
     // (les jonctions historiques du profil refusent de toute facon l'enumeration).
@@ -733,7 +777,7 @@ $script:ProbeMeaning = @{
     GPC       = @{ Shows="un fichier .gpc (script de l'ecosysteme Cronus) est present"; ProvesNot="une extension .gpc seule peut etre une collision ; sans le contenu GPC ce n'est pas confirme"; ShowsFlag="un script GPC CONFIRME par son contenu (set_val/combo/event_press) = macro anti-recoil ecrite pour un boitier Cronus Zen/Max"; ProvesNotFlag="le script prouve la preparation d'un anti-recoil Cronus, pas son usage en match ; le boitier lui-meme se voit a l'USB / au check visuel" }
     SHADOW    = @{ Shows="une commande a supprime les points de restauration Windows (Shadow Copies) - la ou vivent des versions 'supprimees' de fichiers"; ProvesNot="supprimer les shadow copies est aussi une maintenance admin legitime (liberer de l'espace, reparer) ; la commande dans l'historique n'est pas une preuve de triche - a recouper" }
     RECYCLE   = @{ Shows="un fichier au nom generique (loader/cheat...) a ete jete a la corbeille, avec son chemin d'origine et l'heure"; ProvesNot="un nom generique reste dual-use (mod-loader, outil) ; jeter un fichier n'est pas l'utiliser"; ShowsFlag="un fichier au nom de cheat DISTINCTIF a ete jete a la corbeille, a telle heure, depuis tel dossier (le `$I garde le chemin meme si le nom du fichier en corbeille est aleatoire)"; ProvesNotFlag="ca prouve que le fichier etait sur la machine et a ete jete, pas qu'il a tourne en match ; une heure de suppression juste avant le check est en revanche parlante" }
-    EXPLMEM   = @{ Shows="la memoire de l'Explorateur contient le chemin d'un fichier au nom de cheat DISTINCTIF : ouvert, telecharge ou lance depuis le dernier demarrage, meme s'il a ete supprime depuis"; ProvesNot="une chaine en memoire n'est pas datee et peut venir d'un simple apercu de dossier ; ce n'est ni une execution prouvee ni un usage en match - demander au joueur, recouper avec Prefetch/PCA/MPLog" }
+    EXPLMEM   = @{ Shows="la memoire de l'Explorateur (chemin d'un fichier ouvert, telecharge ou lance) ou du service DPS (programme lance) contient un nom de cheat DISTINCTIF depuis le dernier demarrage, meme si le fichier a ete supprime depuis"; ProvesNot="une chaine en memoire n'est pas datee et peut venir d'un simple apercu de dossier ; ce n'est ni une execution prouvee ni un usage en match - demander au joueur, recouper avec Prefetch/PCA/MPLog" }
     AMCACHE   = @{ Shows="un programme au nom generique (loader/cheat...) a ete present sur cette machine, d'apres Amcache"; ProvesNot="Amcache prouve la PRESENCE d'un fichier, pas qu'il a tourne ; un nom generique reste dual-use"; ShowsFlag="un programme au nom de cheat DISTINCTIF a ete present sur cette machine (Amcache garde son chemin apres la suppression du fichier)"; ProvesNotFlag="presence n'est pas execution (Microsoft) ni usage en match ; a croiser avec Prefetch/PCA/MPLog et la VOD" }
     MPLOG     = @{ Shows="Windows Defender a vu tourner un programme au nom generique (loader/cheat...) ces ~10 derniers jours, d'apres son journal interne"; ProvesNot="Defender voit tout ce qui tourne ; un nom generique reste dual-use, et voir n'est pas detecter"; ShowsFlag="Windows Defender a vu tourner un programme au nom de cheat DISTINCTIF ces ~10 derniers jours (journal interne MPLog, ecrit meme sans detection, que le nettoyage du Prefetch ou du registre ne touche pas)"; ProvesNotFlag="ca prouve l'execution recente sur cette machine, pas l'usage en match ; a confirmer par la VOD" }
     AIBOT     = @{ Shows="un Python de ce PC contient des pieces d'un aimbot par vision (capture d'ecran rapide + detecteur YOLO, ou la librairie d'un boitier souris makcu/kmbox)"; ProvesNot="chaque piece a un usage legitime (IA, streaming, robotique) ; deux pieces ne font pas un aimbot - demander au joueur a quoi sert ce projet"; ShowsFlag="un MEME Python reunit capture d'ecran rapide + detecteur YOLO + pilotage de la souris (boitier ou interception) = la recette exacte d'un aimbot par vision, qui ne touche pas la memoire du jeu"; ProvesNotFlag="ca prouve que l'outil est installe, pas qu'il a tourne en match ; ouvrir le dossier du projet et regarder la VOD" }
@@ -3585,6 +3629,14 @@ function Get-MemoryPathHits {
     @($Strings | Where-Object { $_ -and (Test-FlagName $_ $f) } | Select-Object -Unique)
 }
 
+function ConvertFrom-DpsString {
+    # PUR. '!!engineowning.exe!2025/03/02:10:11:12!1b148!' => 'engineowning.exe'. Autre chose => $null.
+    param([string]$Text)
+    if ([string]::IsNullOrEmpty($Text)) { return $null }
+    if ($Text -match '^!!([^!]+?\.exe)!') { return $Matches[1] }
+    return $null
+}
+
 function Probe-ExplorerMemory {
     # Chaines en memoire de l'Explorateur de CHAQUE session ouverte : chemins des fichiers ouverts, telecharges,
     # lances depuis le demarrage, meme supprimes depuis. Lecture seule (VM_READ). WARN au plus : une chaine
@@ -3610,12 +3662,23 @@ function Probe-ExplorerMemory {
     }
     $hits = @(Get-MemoryPathHits $strings.ToArray())
     $details.Add("Memoire lue : $read Explorateur(s). Chemins des fichiers ouverts/telecharges/lances depuis le demarrage, meme supprimes depuis.")
+    # Service DPS : un "!!nom.exe!date!" par programme lance depuis le demarrage (nom seulement, pas le chemin).
+    $dpsNote = ''
+    try {
+        $dpsPid = [int](Get-CimInstance Win32_Service -Filter "Name='DPS'" -ErrorAction Stop).ProcessId
+        if ($dpsPid -gt 0) {
+            [void][DexCheckUsnReader]::EnableDebugPrivilege()
+            $dpsNames = @([DexCheckUsnReader]::ScanBangStrings($dpsPid, 20000) | ForEach-Object { ConvertFrom-DpsString $_ } | Where-Object { $_ } | Select-Object -Unique)
+            $details.Add("Service DPS lu : $($dpsNames.Count) programme(s) lance(s) depuis le demarrage.")
+            foreach ($x in @(Get-MemoryPathHits $dpsNames)) { $hits += "DPS : $x" }
+        } else { $dpsNote = ' ; DPS arrete, non lu' }
+    } catch { $dpsNote = ' ; DPS non lu'; $details.Add("Service DPS non lu : $($_.Exception.Message)") }
     if ($hits.Count -gt 0) {
         $details.Add("EN MEMOIRE DE L'EXPLORATEUR, NOM DE CHEAT DISTINCTIF :")
         foreach ($x in ($hits | Select-Object -First 25)) { $details.Add("  $x") }
         return (New-ProbeResult -Id 'EXPLMEM' -Name "Memoire de l'Explorateur" -Status 'WARN' -Severity 1 -Summary "$($hits.Count) chemin(s) au nom de cheat distinctif en memoire de l'Explorateur (depuis le demarrage)" -Details $details)
     }
-    New-ProbeResult -Id 'EXPLMEM' -Name "Memoire de l'Explorateur" -Status 'OK' -Severity 0 -Summary "Aucun nom de cheat dans la memoire de l'Explorateur ($read session(s))" -Details $details
+    New-ProbeResult -Id 'EXPLMEM' -Name "Memoire de l'Explorateur" -Status 'OK' -Severity 0 -Summary "Aucun nom de cheat en memoire (Explorateur : $read session(s)$dpsNote)" -Details $details
 }
 
 function Probe-DefenderThreats {
