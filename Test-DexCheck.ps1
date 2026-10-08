@@ -505,6 +505,19 @@ Test-Case "Plus aucun mot generique en Test-AnyWord direct : tout passe par Test
     -not [regex]::IsMatch($src, 'Test-AnyWord\s+(\([^)]*\)|\S+)\s+(\$warnPat|\$script:CheatWarnWords|\$WarnPatterns|\$strong)\b')
 }
 
+# --- Memoire de l'Explorateur (08/10) : chemins des fichiers ouverts/telecharges depuis le demarrage ---
+Test-Case "ScanProcessStrings (C#) : retrouve un chemin UTF-16 dans la memoire d'un processus (ici, PowerShell lui-meme)" {
+    Initialize-UsnReader
+    $appat = 'C:\zz' + [guid]::NewGuid().ToString('N').Substring(0, 6) + '\engineowning_loader.exe'
+    $garde = $appat.ToUpperInvariant().ToLowerInvariant()   # la chaine vit dans le tas du processus
+    $c = @([DexCheckUsnReader]::ScanProcessStrings($PID, [string[]]@('engineowning'), 200))
+    @($c | Where-Object { $_ -eq $garde }).Count -ge 1
+}
+Test-Case "Get-MemoryPathHits : memes regles que partout (FLAG distinctif seulement ; ColdWar, cheat sheet = rien)" {
+    $h = @(Get-MemoryPathHits @('c:\users\x\downloads\engineowning_loader.exe', 'c:\users\x\videos\coldwaredit.mp4', 'c:\users\x\downloads\bible-cheat-sheet.pdf'))
+    ($h.Count -eq 1) -and ($h[0] -like '*engineowning_loader.exe')
+}
+
 # --- 2e revue du 08/10 : faux positifs et echecs silencieux introduits dans la journee ---
 Test-Case "R2-1 : 'coldware' reste en MOT ENTIER : un clip 'ColdWarEdit.mp4' (CoD Cold War) n'est pas un cheat, ni cote PS ni cote USN" {
     $f = Get-CheatFlagPatterns; Initialize-UsnReader

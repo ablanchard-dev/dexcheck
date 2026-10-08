@@ -4,7 +4,7 @@ Detail behind the short [README](README.md).
 
 ## What it checks
 
-Windows (`DexCheck.ps1` — 41 probes, +2 in `-Deep`):
+Windows (`DexCheck.ps1` — 42 probes, +2 in `-Deep`):
 
 - Identity and clock (clock-rollback heuristic), Windows install age
 - USN journal state and a deleted-file timeline (raw USN journal reader via P/Invoke)
@@ -25,6 +25,7 @@ Windows (`DexCheck.ps1` — 41 probes, +2 in `-Deep`):
 - Known cheat providers, input-manipulation / anti-recoil devices (Cronus, XIM, Titan, ...)
 - USB history: a Cronus / XIM / kmbox that was plugged in and **unplugged before the check** (registry device history, firmware descriptor — the live device probe only sees what's connected right now)
 - Windows Defender detection history (`Get-MpThreat`): a cheat the antivirus already caught — a Microsoft-signed verdict that survives deletion of the binary; generic HackTool categories (Cheat Engine, solo-game trainers) stay WARN, not FLAG
+- **Explorer memory**: the heap of every running `explorer.exe` (one per signed-in account) is read with `PROCESS_VM_READ` only, and every string around a distinctive cheat name is pulled out and judged by the same name rule as the rest of the tool. Explorer keeps the full paths of files opened, downloaded or launched since boot, even after they are deleted: the screensharers' favourite source. WARN at most, since a string in memory carries no date and may come from a mere folder preview; names under 5 characters are not searched there (`xim` would fill the cap with `maxim`). Measured: 422 MB in 2.7 s
 - **Amcache** (`Windows\AppCompat\Programs\Amcache.hve`): every executable the machine has seen, with its path, kept after the file is deleted. Opened with a shared read-only handle as admin (no `reg load`, no shadow copy); the UTF-16 paths are read straight from the hive bytes. It proves **presence, not execution** (Microsoft IR), so its FLAG stays out of the execution corroboration that can make ROUGE
 - **Defender internal log (MPLog)**: `ProgramData\Microsoft\Windows Defender\Support\MPLog-*.log` (UTF-16, ~10 days) names every process Defender saw running (`ProcessImageName`, and the `Process:` of scan lines; the scanned file itself is not an execution and is ignored), even when nothing was detected, and a Prefetch or registry clean-up does not touch it. The active log is held open by Defender, so it is read with a shared read-only handle. FLAG on a distinctive name counts as an independent anti-wipe artifact for the ROUGE corroboration
 - Running-process **command lines** (not just names): a cheat launched via a renamed executable but a distinctive argument
