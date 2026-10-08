@@ -475,6 +475,65 @@ Test-Case "PcaGeneralDb : un loader RENOMME 'a.exe' est trahi par son NOM DE PRO
     (Test-AnyWord (Get-PcaSearchText $pcaGenE[1]) $flag) -and -not (Test-AnyWord (Get-PcaSearchText $pcaGenE[0]) $flag)
 }
 
+# --- R14 (08/10) : la compilation Add-Type ecrivait dans la racine de %TEMP% du joueur (mesure : 2 fichiers) ---
+Test-Case "Invoke-InToolTemp : TMP/TEMP pointent dans %TEMP%\DexCheck pendant le bloc, et sont RENDUS apres (meme en erreur)" {
+    $o1 = $env:TMP; $o2 = $env:TEMP
+    $pendant = Invoke-InToolTemp { $env:TMP }
+    try { Invoke-InToolTemp { throw 'x' } } catch { }
+    ($pendant -like '*\DexCheck\build') -and ($env:TMP -eq $o1) -and ($env:TEMP -eq $o2)
+}
+Test-Case "Chaque Add-Type du script passe par Invoke-InToolTemp (garde structurel)" {
+    $src = [IO.File]::ReadAllText($ScriptPath)
+    $tous = [regex]::Matches($src, '(?m)^[^#\r\n]*\bAdd-Type\b').Count
+    $enveloppes = [regex]::Matches($src, 'Invoke-InToolTemp \{ Add-Type').Count
+    ($tous -ge 2) -and ($tous -eq $enveloppes)
+}
+
+# --- "cheat sheet" (08/10, vrai PC) : un PDF de trading ouvert faisait A VERIFIER via le mot 'cheat' ---
+Test-Case "Test-WarnName : 'cheat-sheet.pdf' / 'CheatSheet' / 'cheat sheets' = rien ; 'cheat_loader.exe' = toujours WARN" {
+    $w = $script:CheatWarnWords
+    (-not (Test-WarnName 'C:\Downloads\candlestick-patterns-pdf-bible-cheat-sheet.pdf' $w)) -and (-not (Test-WarnName 'Python Cheat Sheets.docx' $w)) -and
+    (-not (Test-WarnName 'cheat_sheet_v2.png' $w)) -and (Test-WarnName 'C:\x\cheat_loader.exe' $w) -and
+    ((Get-WerCrashHits -Names @('C:\Downloads\bible-cheat-sheet.pdf') -FlagPatterns (Get-CheatFlagPatterns) -WarnPatterns $w).Warn.Count -eq 0)
+}
+Test-Case "USN (C#) : StripBenignPhrases retire 'cheat sheet' avant les mots generiques" {
+    Initialize-UsnReader
+    ([DexCheckUsnReader]::StripBenignPhrases('bible-cheat-sheet.pdf') -notmatch 'cheat') -and ([DexCheckUsnReader]::StripBenignPhrases('cheat_loader.exe') -match 'cheat')
+}
+Test-Case "Plus aucun mot generique en Test-AnyWord direct : tout passe par Test-WarnName (garde structurel)" {
+    $src = [IO.File]::ReadAllText($ScriptPath)
+    -not [regex]::IsMatch($src, 'Test-AnyWord\s+(\([^)]*\)|\S+)\s+(\$warnPat|\$script:CheatWarnWords|\$WarnPatterns|\$strong)\b')
+}
+
+# --- Jump Lists (08/10) : chemins UTF-16 des raccourcis embarques, lus sans decoder le format CFB ---
+Test-Case "Get-JumpListPaths : chemin UTF-16 a une adresse PAIRE ou IMPAIRE au milieu d'octets binaires" {
+    $d = Join-Path $env:TEMP ('dexcheck-jl-' + [guid]::NewGuid().ToString('N'))
+    New-Item -ItemType Directory -Path $d | Out-Null
+    try {
+        $u = [Text.Encoding]::Unicode
+        $a = [byte[]](0xD0,0xCF,0x11,0xE0) + $u.GetBytes('C:\efface\engineowning.exe') + [byte[]](0,0,7)
+        $b = [byte[]](0xD0,0xCF,0x11) + $u.GetBytes('D:\jeux\notes.txt') + [byte[]](0,0)
+        [IO.File]::WriteAllBytes((Join-Path $d 'x.automaticDestinations-ms'), $a)
+        [IO.File]::WriteAllBytes((Join-Path $d 'y.customDestinations-ms'), $b)
+        $p = Get-JumpListPaths -Dirs @($d)
+        ($p -contains 'C:\efface\engineowning.exe') -and ($p -contains 'D:\jeux\notes.txt') -and ((Get-JumpListPaths -Dirs @((Join-Path $d 'non'))).Count -eq 0)
+    } finally { Remove-Item -LiteralPath $d -Recurse -Force -ErrorAction SilentlyContinue }
+}
+
+# --- Raccourcis Recent (08/10) : chaque fichier ouvert laisse un .lnk qui garde sa CIBLE, meme supprimee ---
+Test-Case "Get-RecentLnkTargets : rend la cible d'un .lnk dont le fichier vise n'existe plus ; nom de cheat => FLAG" {
+    $d = Join-Path $env:TEMP ('dexcheck-lnk-' + [guid]::NewGuid().ToString('N'))
+    New-Item -ItemType Directory -Path $d | Out-Null
+    try {
+        $sh = New-Object -ComObject WScript.Shell
+        $l = $sh.CreateShortcut((Join-Path $d 'a.lnk')); $l.TargetPath = 'C:\efface\engineowning.exe'; $l.Save()
+        $t = Get-RecentLnkTargets -Dirs @($d)   # List : semantique List, pas @() (qui l'emballerait)
+        ($t.Count -eq 1) -and ($t[0] -eq 'C:\efface\engineowning.exe') -and
+        ((Get-WerCrashHits -Names $t -FlagPatterns (Get-CheatFlagPatterns) -WarnPatterns $script:CheatWarnWords).Flag.Count -eq 1) -and
+        ((Get-RecentLnkTargets -Dirs @((Join-Path $d 'absent'))).Count -eq 0)
+    } finally { Remove-Item -LiteralPath $d -Recurse -Force -ErrorAction SilentlyContinue }
+}
+
 # --- Prefetch FIGE (revue R8, 08/10) : SysMain coupe = plus aucun .pf ecrit, ANTIFOR ne doit pas dire "bien lu" ---
 Test-Case "Get-PrefetchFreshness : SysMain desactive = FIGE ; dernier .pf AVANT le boot (PC allume depuis 1 h) = FIGE ; sinon OK" {
     $boot = (Get-Date).AddHours(-1)
@@ -2257,7 +2316,9 @@ Section "N. REVUE 17/09 : la promesse du README, enfin gardee"
 # Le garde-fou est structurel : toute commande capable d'ECRIRE doit vivre dans l'une des trois
 # fonctions qui produisent le rapport. Ailleurs, c'est rouge.
 
-$script:EcritureAutorisee = @('Test-DirWritable', 'Write-Reports', 'Invoke-DexCheck')
+# Invoke-InToolTemp (08/10) : cree %TEMP%\DexCheck\build, le dossier de l'outil, pour que la compilation
+# Add-Type n'ecrive plus a la racine du Temp du joueur.
+$script:EcritureAutorisee = @('Test-DirWritable', 'Write-Reports', 'Invoke-DexCheck', 'Invoke-InToolTemp')
 
 # Cmdlets qui ecrivent, suppriment, deplacent ou arretent quelque chose sur la machine.
 $script:CmdletsQuiModifient = @(

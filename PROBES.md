@@ -29,7 +29,7 @@ Windows (`DexCheck.ps1` — 40 probes, +2 in `-Deep`):
 - Running-process **command lines** (not just names): a cheat launched via a renamed executable but a distinctive argument
 - `.gpc` Cronus scripts, detected by their **content** (GPC keywords `set_val` / `combo` / `event_press`), not just the extension
 - Windows Error Reporting (WER) crash history: a cheat that crashed left its name behind (execution evidence that survives binary deletion)
-- Recently opened files, Run-dialog commands and **launched executables** (RecentDocs, RunMRU, MuiCache — MuiCache keeps the full path of every exe launched through the shell and is never purged by Windows)
+- Recently opened files, Run-dialog commands and **launched executables** (RecentDocs, RunMRU, the `Recent` folder shortcuts of every profile, whose target path stays written after the file itself is deleted, the Jump Lists of every program (AutomaticDestinations / CustomDestinations, same property), MuiCache — MuiCache keeps the full path of every exe launched through the shell and is never purged by Windows)
 - **Download provenance (Mark-of-the-Web)**: the `Zone.Identifier` stream records the URL a file was downloaded from — a file pulled from a known cheat domain is flagged, and this provenance **survives wiping the browser history**
 - DMA protection posture (VBS / Kernel DMA Protection availability) — INFO only, context for the PCIe probe
 - **Freshness-wall timeline**: correlates the oldest artifact of each long-baseline source against the Windows install date — an innocent PC has old, desynchronized history; a wiped one has everything starting in a narrow window on an old install. Presentation only (INFO, never affects the verdict); rolling-window sources (USN, saturated Prefetch, Shimcache) are excluded from the calculation
@@ -46,6 +46,7 @@ download quarantine.
 
 ## Design
 
+- Generic words never fire on a known innocent phrase: "cheat sheet" (a study aid) is removed before matching, in PowerShell and in the raw USN reader alike (found 08/10/2026 on a real PC: a trading PDF made it A VERIFIER).
 - 100% native, zero dependencies. PowerShell 5.1+ / bash 3.2+.
 - Read-only. Every probe is isolated in `try/catch`; one failing probe never aborts the run.
 - Severity model `OK / INFO / WARN / FLAG`, rolled up to a verdict `CLEAN / A VERIFIER / SUSPECT / ROUGE`.

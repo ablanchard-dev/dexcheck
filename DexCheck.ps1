@@ -346,6 +346,9 @@ public static class DexCheckUsnReader {
         }
         return res.ToArray();
     }
+    // "cheat sheet" (aide-memoire) : le mot generique "cheat" y est un faux ami (mesure 08/10 : un PDF de trading).
+    static readonly System.Text.RegularExpressions.Regex BenignPhrases = new System.Text.RegularExpressions.Regex(@"cheat[\s_.\-]*sheets?", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+    public static string StripBenignPhrases(string s) { return BenignPhrases.Replace(s, " "); }
     public static bool FlagMatch(string hay, string pat) {
         if (pat.Length >= 8) return hay.IndexOf(pat, StringComparison.Ordinal) >= 0;
         // Motif court : jamais dans l'extension ('kbfzc3ir.xim' n'est pas XIM).
@@ -449,8 +452,9 @@ public static class DexCheckUsnReader {
                                 // FLAG = liste prioritaire : un flot de noms generiques ne peut PAS l'evincer.
                                 if (res.FlagSuspects.Count < maxFlag) res.FlagSuspects.Add(new Rec { Name = nm, Time = dt, Reason = reason, Attributes = attrs });
                             } else {
+                                string lowW = StripBenignPhrases(low);
                                 for (int k = 0; k < wp.Length; k++) {
-                                    if (WordMatch(low, wp[k])) { if (res.WarnSuspects.Count < maxWarn) res.WarnSuspects.Add(new Rec { Name = nm, Time = dt, Reason = reason, Attributes = attrs }); break; }
+                                    if (WordMatch(lowW, wp[k])) { if (res.WarnSuspects.Count < maxWarn) res.WarnSuspects.Add(new Rec { Name = nm, Time = dt, Reason = reason, Attributes = attrs }); break; }
                                 }
                             }
                         }
@@ -580,9 +584,24 @@ function Test-Admin {
     } catch { return $false }
 }
 
+function Invoke-InToolTemp {
+    # Add-Type lance le compilateur, qui ecrit ses fichiers de travail dans %TEMP% puis les efface : des
+    # creations/suppressions dans le Temp du JOUEUR, au milieu des traces qu'on lit (mesure 08/10 : 2 fichiers
+    # par compilation). On les cantonne au dossier de l'outil. Le prefetch de csc.exe reste inevitable.
+    param([scriptblock]$Block)
+    $dir = Join-Path $env:TEMP 'DexCheck\build'
+    if ($env:TEMP -like '*\DexCheck\build') { return (& $Block) }   # deja dedans (appel imbrique)
+    $o1 = $env:TMP; $o2 = $env:TEMP
+    try {
+        if (-not (Test-Path -LiteralPath $dir)) { New-Item -ItemType Directory -Path $dir -Force | Out-Null }
+        $env:TMP = $dir; $env:TEMP = $dir
+        & $Block
+    } finally { $env:TMP = $o1; $env:TEMP = $o2 }
+}
+
 function Initialize-UsnReader {
     if (-not ('DexCheckUsnReader' -as [type])) {
-        Add-Type -TypeDefinition $script:UsnCSharp -Language CSharp -ErrorAction Stop
+        Invoke-InToolTemp { Add-Type -TypeDefinition $script:UsnCSharp -Language CSharp -ErrorAction Stop }
     }
 }
 
@@ -1038,7 +1057,7 @@ function Probe-DeletedFiles {
         # un executable de cheat (mesure 17/09). Les noms DISTINCTIFS passent par FLAG, pas ici.
         $isDir = $false; try { $isDir = [bool]$_.IsDir } catch { }
         $benign = $isDir -or ($n -match $srcExt) -or ($n -match '(?i)(^|[\s\\])(System|Microsoft)\.[\w.]+\.dll$')
-        -not ($benign -and -not (Test-AnyWord $n $strong))
+        -not ($benign -and -not (Test-WarnName $n $strong))
     } | Sort-Object Time -Descending)
     if ($flagHits.Count -gt 0) {
         $details.Add("SUPPRESSIONS AU NOM DE CHEAT (distinctif, tous volumes) :")
@@ -1130,7 +1149,7 @@ function Probe-ExecEvidence {
     if (-not (Test-Admin)) { $details.Add("NOTE : sans admin, BAM/DAM (ruche SYSTEM) non lus -> couverture reduite a UserAssist (HKCU).") }
 
     $flagHits = @($execs | Where-Object { Test-FlagName ([string]$_.Path) $flagPat })
-    $warnHits = @($execs | Where-Object { (Test-AnyWord ([string]$_.Path) $warnPat) -and -not (Test-FlagName ([string]$_.Path) $flagPat) })
+    $warnHits = @($execs | Where-Object { (Test-WarnName ([string]$_.Path) $warnPat) -and -not (Test-FlagName ([string]$_.Path) $flagPat) })
     if ($flagHits.Count -gt 0) {
         $details.Add("EXECUTIONS AU NOM DE CHEAT (distinctif, a survecu a la suppression) :")
         foreach ($h in (@($flagHits) | Sort-Object { $_.Time } -Descending | Select-Object -First 25)) {
@@ -1226,7 +1245,7 @@ function Probe-Shimcache {
     $flagPat = Get-CheatFlagPatterns
     $warnPat = @($script:CheatWarnWords)
     $flagHits = @($entries | Where-Object { Test-FlagName ([string]$_.Path) $flagPat })
-    $warnHits = @($entries | Where-Object { (Test-AnyWord ([string]$_.Path) $warnPat) -and -not (Test-FlagName ([string]$_.Path) $flagPat) })
+    $warnHits = @($entries | Where-Object { (Test-WarnName ([string]$_.Path) $warnPat) -and -not (Test-FlagName ([string]$_.Path) $flagPat) })
     if ($flagHits.Count -gt 0) {
         $details.Add("ENTREES AU NOM DE CHEAT (distinctif, a survecu a la suppression + reboot) :")
         foreach ($h in ($flagHits | Select-Object -First 25)) {
@@ -1325,7 +1344,7 @@ function Probe-Pca {
     $flagPat = Get-CheatFlagPatterns
     $warnPat = @($script:CheatWarnWords)
     $flagHits = @($entries | Where-Object { Test-FlagName (Get-PcaSearchText $_) $flagPat })
-    $warnHits = @($entries | Where-Object { $txt = Get-PcaSearchText $_; (Test-AnyWord $txt $warnPat) -and -not (Test-FlagName $txt $flagPat) })
+    $warnHits = @($entries | Where-Object { $txt = Get-PcaSearchText $_; (Test-WarnName $txt $warnPat) -and -not (Test-FlagName $txt $flagPat) })
     if ($flagHits.Count -gt 0) {
         $details.Add("LANCEMENTS AU NOM DE CHEAT (distinctif, a survecu a la suppression) :")
         foreach ($h in ($flagHits | Sort-Object { $_.Time } -Descending | Select-Object -First 25)) {
@@ -1419,7 +1438,7 @@ function Probe-Prefetch {
         $flagPat = Get-CheatFlagPatterns
         $warnPat = Get-PrefetchWarnPatterns
         $flagHits = @($pf | Where-Object { Test-FlagName $_.Name $flagPat })
-        $warnHits = @($pf | Where-Object { (Test-AnyWord $_.Name $warnPat) -and -not (Test-FlagName $_.Name $flagPat) })
+        $warnHits = @($pf | Where-Object { (Test-WarnName $_.Name $warnPat) -and -not (Test-FlagName $_.Name $flagPat) })
         if ($flagHits.Count -gt 0) {
             $status='FLAG'; $sev=2; $summary="Prefetch : $($flagHits.Count) trace(s) au nom de cheat distinctif"
             foreach($h in $flagHits){ $details.Add("  CHEAT : $($h.Name)  (exec le $($h.LastWriteTime))") }
@@ -1458,6 +1477,13 @@ function Get-PrefetchWarnPatterns {
     $p = @($script:CheatWarnWords)
     foreach ($t in $script:InputTools) { if ([int]$t.Severity -ge 1) { $p += $t.App } }
     return $p
+}
+
+function Test-WarnName {
+    # PUR. Regle UNIQUE des mots GENERIQUES (WARN) : mot entier, apres avoir retire les faux amis connus
+    # ("cheat sheet" = aide-memoire ; mesure 08/10 : un PDF de trading ouvert faisait A VERIFIER).
+    param([string]$Text, [string[]]$Patterns)
+    Test-AnyWord ($Text -replace '(?i)cheat[\s_.\-]*sheets?', ' ') $Patterns
 }
 
 function Test-FlagName {
@@ -2110,7 +2136,7 @@ function Get-RecycleHits {
     $ok = @($Entries | Where-Object { $null -ne $_ })
     [pscustomobject]@{
         Flag = @($ok | Where-Object { Test-FlagName ([string]$_.Path) $flagPat })
-        Warn = @($ok | Where-Object { (Test-AnyWord ([string]$_.Path) $warnPat) -and -not (Test-FlagName ([string]$_.Path) $flagPat) })
+        Warn = @($ok | Where-Object { (Test-WarnName ([string]$_.Path) $warnPat) -and -not (Test-FlagName ([string]$_.Path) $flagPat) })
     }
 }
 
@@ -2534,7 +2560,7 @@ function Probe-Hwid {
     } catch { }
     $guidTime = $null; $install = $null
     try {
-        if (-not ('DexRegKeyTime' -as [type])) { Add-Type -TypeDefinition $script:RegKeyTimeCSharp -ErrorAction Stop }
+        if (-not ('DexRegKeyTime' -as [type])) { Invoke-InToolTemp { Add-Type -TypeDefinition $script:RegKeyTimeCSharp -ErrorAction Stop } }
         $guidTime = [DexRegKeyTime]::LastWriteHKLM('SOFTWARE\Microsoft\Cryptography')
         $install  = (Get-CimInstance Win32_OperatingSystem -ErrorAction Stop).InstallDate
         $details.Add("MachineGuid : cle ecrite le $guidTime ; Windows installe le $install.")
@@ -2981,7 +3007,7 @@ function Get-WerCrashHits {
         $s = [string]$n
         if ([string]::IsNullOrEmpty($s)) { continue }
         if (Test-FlagName $s $FlagPatterns) { $flag.Add($s) }
-        elseif (Test-AnyWord $s $WarnPatterns) { $warn.Add($s) }
+        elseif (Test-WarnName $s $WarnPatterns) { $warn.Add($s) }
     }
     return @{ Flag=$flag; Warn=$warn }
 }
@@ -3078,6 +3104,46 @@ function ConvertFrom-MuiCacheName {
     return ''
 }
 
+function Get-RecentLnkTargets {
+    # Dossier Recent de chaque profil : Windows y pose un .lnk par fichier ouvert ; la CIBLE y reste ecrite
+    # meme quand le fichier vise a ete supprime (source : it-connect, forensic Windows part 13). Lecture via
+    # WScript.Shell sans Save() = rien n'est ecrit. Mesure 08/10 : 620 raccourcis en 2,5 s. Cible vide =
+    # nom du raccourci (souvent le nom du fichier).
+    param([string[]]$Dirs)
+    $out = New-Object System.Collections.Generic.List[string]
+    $shell = $null; try { $shell = New-Object -ComObject WScript.Shell } catch { }
+    foreach ($d in @($Dirs)) {
+        if (-not $d -or -not (Test-Path -LiteralPath $d)) { continue }
+        foreach ($f in @(Get-ChildItem -LiteralPath $d -Filter '*.lnk' -File -Force -ErrorAction SilentlyContinue)) {
+            $t = ''
+            if ($shell) { try { $t = [string]$shell.CreateShortcut($f.FullName).TargetPath } catch { } }
+            if ($t) { $out.Add($t) } else { $out.Add([IO.Path]::GetFileNameWithoutExtension($f.Name)) }
+        }
+    }
+    return ,$out
+}
+
+function Get-JumpListPaths {
+    # Jump Lists (Recent\AutomaticDestinations, CustomDestinations) : des raccourcis complets ranges dans un
+    # fichier CFB, dont la cible survit a la suppression du fichier (source : it-connect, forensic Windows
+    # part 13). Pas de parseur CFB : les chemins y sont en UTF-16, on les cherche aux deux alignements.
+    # Mesure 08/10 : 120 fichiers, 1 723 chemins, 1,5 s.
+    param([string[]]$Dirs)
+    $set = New-Object 'System.Collections.Generic.HashSet[string]' ([StringComparer]::OrdinalIgnoreCase)
+    $rx = [regex]'[A-Za-z]:\\[^\x00-\x1f"<>|*?]{3,259}'
+    foreach ($d in @($Dirs)) {
+        if (-not $d -or -not (Test-Path -LiteralPath $d)) { continue }
+        foreach ($f in @(Get-ChildItem -LiteralPath $d -File -Force -ErrorAction SilentlyContinue)) {
+            $b = $null; try { $b = [IO.File]::ReadAllBytes($f.FullName) } catch { continue }
+            foreach ($o in 0, 1) {
+                if ($b.Length -le $o + 1) { continue }
+                foreach ($m in $rx.Matches([Text.Encoding]::Unicode.GetString($b, $o, $b.Length - $o))) { [void]$set.Add($m.Value) }
+            }
+        }
+    }
+    return ,@($set)
+}
+
 function Probe-RecentActivity {
     $details = New-Object System.Collections.Generic.List[string]
     $names = New-Object System.Collections.Generic.List[string]
@@ -3125,7 +3191,15 @@ function Probe-RecentActivity {
         }
     } catch { }
     }
-    $details.Add("$($names.Count) entree(s) RecentDocs/RunMRU/MuiCache analysee(s) sur $(@($hives.Roots).Count) compte(s) connecte(s) (fichiers ouverts recemment + commandes Executer + $muiCount exe lances).")
+    # Raccourcis du dossier Recent, TOUS les profils (fichiers : lisibles meme pour un compte deconnecte, en admin).
+    $recentDirs = @(@($env:APPDATA) + @(Get-UserProfileDirs | ForEach-Object { Join-Path $_ 'AppData\Roaming' })) |
+        Where-Object { $_ } | ForEach-Object { Join-Path $_ 'Microsoft\Windows\Recent' } | Sort-Object { $_.ToLowerInvariant() } -Unique
+    $lnk = Get-RecentLnkTargets -Dirs $recentDirs
+    foreach ($t in $lnk) { $names.Add($t) }
+    $jl = Get-JumpListPaths -Dirs @($recentDirs | ForEach-Object { Join-Path $_ 'AutomaticDestinations'; Join-Path $_ 'CustomDestinations' })
+    foreach ($t in $jl) { $names.Add($t) }
+    $details.Add("Jump Lists (fichiers recents par programme, cible conservee apres suppression) : $($jl.Count) chemin(s) lus.")
+    $details.Add("$($names.Count) entree(s) RecentDocs/RunMRU/MuiCache/raccourcis Recent analysee(s) sur $(@($hives.Roots).Count) compte(s) connecte(s) (fichiers ouverts recemment + commandes Executer + $muiCount exe lances + $($lnk.Count) raccourcis Recent, dont la cible survit a la suppression du fichier).")
     if (@($hives.Unread).Count -gt 0) { $details.Add("NOTE : non lu pour $(@($hives.Unread).Count) compte(s) Windows : $(@($hives.Unread) -join ', ') (deconnecte = ruche non chargee, la charger serait une ecriture ; acces refuse = relancer en admin).") }
     $a = Get-WerCrashHits -Names $names -FlagPatterns (Get-CheatFlagPatterns) -WarnPatterns $script:CheatWarnWords
     if ($a.Flag.Count -gt 0) {
@@ -3276,7 +3350,7 @@ function Probe-DefenderExclusions {
     $flagPat = Get-CheatFlagPatterns
     $cheatHit = $false
     foreach ($x in $all) { if (Test-FlagName ([string]$x) $flagPat) { $cheatHit = $true; $details.Add("EXCLUSION AU NOM DE CHEAT DISTINCTIF : $x") } }
-    $genericHits = @($all | Where-Object { (Test-AnyWord ([string]$_) $script:CheatWarnWords) -and -not (Test-FlagName ([string]$_) $flagPat) })
+    $genericHits = @($all | Where-Object { (Test-WarnName ([string]$_) $script:CheatWarnWords) -and -not (Test-FlagName ([string]$_) $flagPat) })
     foreach ($x in $genericHits) { $details.Add("Exclusion au nom generique (dual-use) : $x") }
     $riskyZones = @('\temp\','\downloads\','\appdata\local\temp\','\users\public\','\desktop\')
     $risky = @($paths | Where-Object { Test-AnyPattern ([string]$_) $riskyZones })
