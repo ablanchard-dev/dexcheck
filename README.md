@@ -29,7 +29,7 @@ End of a real run on a clean gaming PC (`-Deep`, 08/10/2026), copied as printed:
 
 ```
   ------------------------------------------------------------------
-   BILAN   : 33 OK | 9 INFO | 0 WARN | 0 FLAG | 0 NA   (42 sondes)
+   BILAN   : 34 OK | 9 INFO | 0 WARN | 0 FLAG | 0 NA   (43 sondes)
   ==================================================================
    VERDICT : CLEAN
   ==================================================================
@@ -42,10 +42,10 @@ what the alert means and its last pieces of evidence (file name, date, source).
 
 ## What it looks at
 
-40 read-only probes, grouped (plus 2 more with `-Deep`, for 42 in total):
+41 read-only probes, grouped (plus 2 more with `-Deep`, for 43 in total):
 
 - **Traces that survive deletion**: USN journal (deleted files), Prefetch, BAM/DAM,
-  UserAssist, Shimcache, PCA, MuiCache, WER crashes, Defender detection history and its internal log (MPLog: every process Defender saw over ~10 days, even without a detection),
+  UserAssist, Shimcache, PCA, Amcache, MuiCache, WER crashes, Defender detection history and its internal log (MPLog: every process Defender saw over ~10 days, even without a detection),
   download provenance (Mark-of-the-Web), the Recycle Bin (original path and deletion time).
 - **Aimbot by vision**: a local Python holding fast screen capture + a YOLO detector +
   a mouse-injection library (makcu, kmbox, Interception). It never touches game memory,

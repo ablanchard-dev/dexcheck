@@ -505,6 +505,46 @@ Test-Case "Plus aucun mot generique en Test-AnyWord direct : tout passe par Test
     -not [regex]::IsMatch($src, 'Test-AnyWord\s+(\([^)]*\)|\S+)\s+(\$warnPat|\$script:CheatWarnWords|\$WarnPatterns|\$strong)\b')
 }
 
+# --- 2e revue du 08/10 : faux positifs et echecs silencieux introduits dans la journee ---
+Test-Case "R2-1 : 'coldware' reste en MOT ENTIER : un clip 'ColdWarEdit.mp4' (CoD Cold War) n'est pas un cheat, ni cote PS ni cote USN" {
+    $f = Get-CheatFlagPatterns; Initialize-UsnReader
+    (-not (Test-FlagName 'C:\Users\x\Videos\ColdWarEdit.mp4' $f)) -and (-not (Test-FlagName 'BlackOpsColdWarExtinction.mp4' $f)) -and
+    (Test-FlagName 'C:\x\coldware_loader.exe' $f) -and (-not [DexCheckUsnReader]::FlagMatch('c:\videos\coldwaredit.mp4', 'coldware')) -and
+    (Test-FlagName 'EngineOwningLoader.exe' $f)
+}
+Test-Case "R2-2 : MPLog ne colle plus le fichier SCANNE au processus ; seul le processus compte" {
+    $t = "2026-10-01T20:00:00Z [Mini-filter] Unsuccessful scan status: \Device\HarddiskVolume3\Users\x\Videos\ColdWarEdit.mp4. Process: \Device\HarddiskVolume3\Program Files\obs-studio\bin\64bit\obs64.exe, Status: 0x0`n" +
+         "2026-10-01T20:01:00Z ReportLowfi(C:\Users\x\Documents\aimbot-detection-paper.pdf, 0x1) from y`n" +
+         "2026-10-01T20:02:00Z ProcessImageName: engineowning.exe, TotalTime: 4"
+    $n = @(Get-MpLogNames $t)
+    ($n -contains 'engineowning.exe') -and (@($n | Where-Object { $_ -like '*obs64.exe' }).Count -eq 1) -and
+    (@($n | Where-Object { $_ -match 'ColdWar|aimbot' }).Count -eq 0)
+}
+Test-Case "R2-3 : PCA, les mots GENERIQUES ne portent que sur le chemin (produit 'Windows Boot Loader' / 'IObit Unlocker' = rien)" {
+    $e = [pscustomobject]@{ Path = 'C:\Windows\System32\winload.exe'; Product = 'Windows Boot Loader'; Company = 'Microsoft Corporation' }
+    -not (Test-PcaWarn $e)
+}
+Test-Case "R2-4 : FindFiles descend dans les dossiers OneDrive (attribut ReparsePoint) au lieu de les sauter" {
+    $src = [IO.File]::ReadAllText($ScriptPath)
+    ($src -notmatch 'if \(\(a & System\.IO\.FileAttributes\.ReparsePoint\) == 0\) st\.Push') -and ($src -match 'MaxWalkDepth')
+}
+Test-Case "R2-9 : un journal USN RECREE n'est pas affiche comme 'desactive' dans le profil d'evasion" {
+    $p = Get-EvasionProfile @((New-ProbeResult -Id 'USN' -Name u -Status 'WARN' -Severity 1 -Summary 'Journal USN recree le 2026-10-07 (historique des suppressions remis a zero)'))
+    (($p.Weak -join ' ') -match 'recree') -and (($p.Weak -join ' ') -notmatch 'desactive')
+}
+
+# --- Amcache (08/10) : la ruche s'ouvre en lecture PARTAGEE en admin (mesure), chemins UTF-16 bruts ---
+Test-Case "Get-Utf16Paths : chemins UTF-16 aux deux alignements dans des octets binaires (ruche, Jump List)" {
+    $u = [Text.Encoding]::Unicode
+    $b = [byte[]](0x72,0x65,0x67,0x66,1) + $u.GetBytes('c:\users\x\downloads\engineowning.exe') + [byte[]](0,0,9,9) + $u.GetBytes('D:\a\b.exe') + [byte[]](0,0)
+    $p = @(Get-Utf16Paths $b)
+    ($p -contains 'c:\users\x\downloads\engineowning.exe') -and ($p -contains 'D:\a\b.exe') -and (@(Get-Utf16Paths $null).Count -eq 0)
+}
+Test-Case "AMCACHE : FLAG (presence d'un fichier au nom de cheat), mais PAS un artefact d'EXECUTION pour la corroboration ROUGE" {
+    ($script:AntiWipeIds -notcontains 'AMCACHE') -and
+    ((Get-Verdict @((New-ProbeResult -Id 'AMCACHE' -Name a -Status 'FLAG' -Severity 2), (New-ProbeResult -Id 'EXEC' -Name e -Status 'FLAG' -Severity 2))) -eq 'SUSPECT')
+}
+
 # --- Jump Lists (08/10) : chemins UTF-16 des raccourcis embarques, lus sans decoder le format CFB ---
 Test-Case "Get-JumpListPaths : chemin UTF-16 a une adresse PAIRE ou IMPAIRE au milieu d'octets binaires" {
     $d = Join-Path $env:TEMP ('dexcheck-jl-' + [guid]::NewGuid().ToString('N'))
@@ -515,8 +555,8 @@ Test-Case "Get-JumpListPaths : chemin UTF-16 a une adresse PAIRE ou IMPAIRE au m
         $b = [byte[]](0xD0,0xCF,0x11) + $u.GetBytes('D:\jeux\notes.txt') + [byte[]](0,0)
         [IO.File]::WriteAllBytes((Join-Path $d 'x.automaticDestinations-ms'), $a)
         [IO.File]::WriteAllBytes((Join-Path $d 'y.customDestinations-ms'), $b)
-        $p = Get-JumpListPaths -Dirs @($d)
-        ($p -contains 'C:\efface\engineowning.exe') -and ($p -contains 'D:\jeux\notes.txt') -and ((Get-JumpListPaths -Dirs @((Join-Path $d 'non'))).Count -eq 0)
+        $p = @(Get-JumpListPaths -Dirs @($d))
+        ($p -contains 'C:\efface\engineowning.exe') -and ($p -contains 'D:\jeux\notes.txt') -and (@(Get-JumpListPaths -Dirs @((Join-Path $d 'non'))).Count -eq 0)
     } finally { Remove-Item -LiteralPath $d -Recurse -Force -ErrorAction SilentlyContinue }
 }
 
@@ -607,11 +647,11 @@ Test-Case "USN (C#) : FlagMatch voit la marque longue collee, garde le mot entie
 $mpTxt = @"
 2026-10-01T20:11:02.100Z ProcessImageName: testhost.exe, TotalTime: 12, Count: 3
 2026-10-01T20:12:00.000Z ProcessImageName: engineowning.exe, TotalTime: 40, Count: 1
-2026-10-01T20:13:00.000Z ReportLowfi(C:\Users\x\Downloads\fabric_loader.exe, 0xd278383d) from x
-2026-10-01T20:14:00.000Z ReportLowfi(\Device\HarddiskVolume3\Program Files\Everything\Everything.exe, 0x1) from y
+2026-10-01T20:13:00.000Z [Mini-filter] Unsuccessful scan status: C:\Users\x\Desktop\notes.txt. Process: C:\Users\x\Downloads\fabric_loader.exe, Status: 0x0
+2026-10-01T20:14:00.000Z [Mini-filter] Unsuccessful scan status: \Device\HarddiskVolume3\a.dat. Process: \Device\HarddiskVolume3\Program Files\Everything\Everything.exe, Status: 0x0
 "@
 $mpNames = @(Get-MpLogNames $mpTxt)
-Test-Case "Get-MpLogNames : noms de ProcessImageName + chemins complets (lettre ou \Device\HarddiskVolumeN)" {
+Test-Case "Get-MpLogNames : ProcessImageName + chemin du PROCESSUS des lignes de scan (lettre ou \Device\HarddiskVolumeN)" {
     ($mpNames -contains 'testhost.exe') -and ($mpNames -contains 'engineowning.exe') -and
     ($mpNames -contains 'C:\Users\x\Downloads\fabric_loader.exe') -and (@($mpNames | Where-Object { $_ -like '*Everything.exe' }).Count -eq 1) -and
     (@(Get-MpLogNames '').Count -eq 0) -and (@(Get-MpLogNames $null).Count -eq 0)
