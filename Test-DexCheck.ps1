@@ -475,11 +475,61 @@ Test-Case "PcaGeneralDb : un loader RENOMME 'a.exe' est trahi par son NOM DE PRO
     (Test-AnyWord (Get-PcaSearchText $pcaGenE[1]) $flag) -and -not (Test-AnyWord (Get-PcaSearchText $pcaGenE[0]) $flag)
 }
 
+# --- Prefetch FIGE (revue R8, 08/10) : SysMain coupe = plus aucun .pf ecrit, ANTIFOR ne doit pas dire "bien lu" ---
+Test-Case "Get-PrefetchFreshness : SysMain desactive = FIGE ; dernier .pf AVANT le boot (PC allume depuis 1 h) = FIGE ; sinon OK" {
+    $boot = (Get-Date).AddHours(-1)
+    ((Get-PrefetchFreshness -NewestPf $boot.AddMinutes(30) -BootTime $boot -SysMainStartType 'Disabled') -eq 'FROZEN') -and
+    ((Get-PrefetchFreshness -NewestPf $boot.AddDays(-3) -BootTime $boot -SysMainStartType 'Automatic') -eq 'FROZEN') -and
+    ((Get-PrefetchFreshness -NewestPf $boot.AddMinutes(5) -BootTime $boot -SysMainStartType 'Automatic') -eq 'OK') -and
+    ((Get-PrefetchFreshness -NewestPf $boot.AddMinutes(-1) -BootTime (Get-Date).AddMinutes(-3) -SysMainStartType 'Automatic') -eq 'OK')
+}
+Test-Case "ANTIFOR : Prefetch FIGE => INFO qui le dit, jamais 'bien ete lue' (pas d'alerte : couper SysMain est un reglage gaming courant)" {
+    $a = Get-AntiForensicAssessment -FlagCount 0 -WarnCount 0 -PrefetchState 'FROZEN'
+    ($a.Status -eq 'INFO') -and ($a.Summary -match '(?i)fig') -and ($a.Summary -notmatch 'bien ete lue')
+}
+
+# --- GPC (efficacite 08/10) : parcours C# rapide, meme couverture que -Recurse ---
+Test-Case "FindFiles (C#) : trouve un .gpc a 5 niveaux de profondeur, ignore les autres extensions" {
+    Initialize-UsnReader
+    $d = Join-Path $env:TEMP ('dexcheck-walk-' + [guid]::NewGuid().ToString('N'))
+    try {
+        $deep = Join-Path $d 'a\b\c\d\e'; New-Item -ItemType Directory -Path $deep -Force | Out-Null
+        Set-Content -LiteralPath (Join-Path $deep 'recoil.GPC') -Value 'main { }'; Set-Content -LiteralPath (Join-Path $d 'a\x.txt') -Value 'x'
+        $r = @([DexCheckUsnReader]::FindFiles($d, '.gpc'))
+        ($r.Count -eq 1) -and ($r[0] -like '*\a\b\c\d\e\recoil.GPC')
+    } finally { Remove-Item -LiteralPath $d -Recurse -Force -ErrorAction SilentlyContinue }
+}
+
+# --- Navigateurs (revue 08/10) : base > 50 Mo tronquee en silence, WAL Firefox, Opera GX ---
+Test-Case "Find-AsciiNeedles : trouve un domaine A CHEVAL sur deux blocs (lecture par blocs, pas de troncature)" {
+    $p = Join-Path $env:TEMP ('dexcheck-needles-' + [guid]::NewGuid().ToString('N') + '.bin')
+    try {
+        [IO.File]::WriteAllBytes($p, [Text.Encoding]::ASCII.GetBytes(('x' * 25) + 'engineowning.to' + ('y' * 40) + 'LAVICHEATS.COM'))
+        $r = Find-AsciiNeedles -Path $p -Needles @('engineowning.to','lavicheats.com','absent.gg') -ChunkBytes 16
+        ($r.Found.Count -eq 2) -and ($r.Found -contains 'engineowning.to') -and ($r.Found -contains 'lavicheats.com') -and ($r.BytesRead -eq (Get-Item $p).Length)
+    } finally { Remove-Item -LiteralPath $p -Force -ErrorAction SilentlyContinue }
+}
+Test-Case "Navigateurs : Opera GX, Vivaldi et le WAL Firefox (visites recentes non fusionnees) sont dans les bases lues" {
+    $globs = @(Get-BrowserHistoryGlobs -Local 'L' -Roaming 'R')
+    ($globs -contains 'R\Opera Software\Opera GX Stable\History') -and ($globs -contains 'L\Vivaldi\User Data\*\History') -and
+    ($globs -contains 'R\Mozilla\Firefox\Profiles\*\places.sqlite-wal') -and ($globs -contains 'L\Google\Chrome\User Data\*\History')
+}
+Test-Case "Domaines : 'battlelog.co' (boutique) n'est PAS dans la liste, il accuserait battlelog.com d'EA" {
+    $all = @($script:CheatSoftware | ForEach-Object { $_.Domains })
+    (-not ($all -contains 'battlelog.co')) -and ($all -contains 'privatecheatz.com')
+}
+
 # --- Marque COLLEE (08/10) : 'EngineOwningLoader.exe' echappait a toutes les sondes anti-wipe (mot entier) ---
 Test-Case "Test-FlagName : marque longue collee (EngineOwningLoader) = oui ; 'xim' dans Maxim / 'cronus' dans Chronuscope = non" {
     $f = Get-CheatFlagPatterns
     (Test-FlagName 'C:\Users\x\Downloads\EngineOwningLoader.exe' $f) -and (Test-FlagName 'PHANTOMOVERLAYSETUP.EXE-1A2B.pf' $f) -and
     (-not (Test-FlagName 'C:\Music\Maxim - Carmen.mp3' $f)) -and (-not (Test-FlagName 'Chronuscope.exe' $f)) -and (Test-FlagName 'xim_manager.exe' $f)
+}
+# Mesure 08/10 sur 4 133 557 noms de fichiers reels : UNE collision, un temporaire 'kbfzc3ir.xim'.
+Test-Case "Nom court : l'EXTENSION ne compte pas ('kbfzc3ir.xim' = rien) ; 'xim.exe' et 'xim_manager.exe' restent vus" {
+    $f = Get-CheatFlagPatterns; Initialize-UsnReader
+    (-not (Test-FlagName 'C:\Users\x\AppData\Local\Temp\kbfzc3ir.xim' $f)) -and (Test-FlagName 'C:\x\xim.exe' $f) -and (Test-FlagName 'xim_manager.exe' $f) -and
+    (-not [DexCheckUsnReader]::FlagMatch('c:\temp\kbfzc3ir.xim', 'xim')) -and ([DexCheckUsnReader]::FlagMatch('c:\x\xim.exe', 'xim'))
 }
 Test-Case "Anti-wipe : corbeille / MPLog / PCA voient 'EngineOwningLoader.exe' (helper partage Get-RecycleHits)" {
     (Get-RecycleHits @([pscustomobject]@{ Path = 'C:\x\EngineOwningLoader.exe' })).Flag.Count -eq 1

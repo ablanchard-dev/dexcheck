@@ -90,6 +90,9 @@ $script:CheatSoftware = @(
     # ne touche QUE l'historique navigateur, jamais un match de nom de fichier. Une visite = WARN
     # a corroborer (visite != achat != usage). Sources : dma-cheats.com, blurred.gg, dma-firmware.com.
     @{ Name='Boutiques DMA/HID'; Patterns=@(); Domains=@('dma-cheats.com','blurred.gg','dma-firmware.com'); GenericName=$true }
+    # Boutiques de cheats BO7 / Warzone vues en recherche le 08/10/2026 : DOMAINE SEUL (visite = WARN).
+    # 'battlelog.co' ECARTE : sous-chaine de battlelog.com (site officiel Battlefield d'EA).
+    @{ Name='Boutiques cheats CoD (2026)'; Patterns=@(); Domains=@('privatecheatz.com','chamscheats.com','ragebyte.xyz','betterplay.me','hdcheat.com','cheatseller.com','cheatparadise.com'); GenericName=$true }
 )
 
 # Outils de manipulation d'input / anti-recoil / hardware. Dual-use. Severity :
@@ -325,7 +328,31 @@ public static class DexCheckUsnReader {
     static bool IsWordCh(char c) { return (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9'); }
     // Nom FLAG : marque LONGUE (>= 8) = sous-chaine ('engineowningloader.exe'), courte = mot entier ('xim' != 'maxim').
     // Meme regle que Test-CheatNameMatch cote PowerShell.
-    public static bool FlagMatch(string hay, string pat) { return pat.Length >= 8 ? hay.IndexOf(pat, StringComparison.Ordinal) >= 0 : WordMatch(hay, pat); }
+    // Parcours recursif RAPIDE (lecture seule) des fichiers d'une extension : les attributs viennent des donnees
+    // d'enumeration (pas de stat par dossier), les jonctions sont sautees (boucles). Mesure 08/10 sur un PC de
+    // dev (165 000 dossiers dans Temp) : Get-ChildItem -Recurse 43 s, ce parcours 12,6 s, meme couverture.
+    public static string[] FindFiles(string root, string ext) {
+        var res = new System.Collections.Generic.List<string>();
+        var st = new System.Collections.Generic.Stack<string>(); st.Push(root);
+        while (st.Count > 0) {
+            var d = st.Pop();
+            try {
+                foreach (var fi in new System.IO.DirectoryInfo(d).EnumerateFileSystemInfos()) {
+                    var a = fi.Attributes;
+                    if ((a & System.IO.FileAttributes.Directory) != 0) { if ((a & System.IO.FileAttributes.ReparsePoint) == 0) st.Push(fi.FullName); }
+                    else if (fi.Name.EndsWith(ext, StringComparison.OrdinalIgnoreCase)) res.Add(fi.FullName);
+                }
+            } catch { }
+        }
+        return res.ToArray();
+    }
+    public static bool FlagMatch(string hay, string pat) {
+        if (pat.Length >= 8) return hay.IndexOf(pat, StringComparison.Ordinal) >= 0;
+        // Motif court : jamais dans l'extension ('kbfzc3ir.xim' n'est pas XIM).
+        int dot = hay.LastIndexOf('.'); int sep = hay.LastIndexOfAny(new char[] { '\\', '/' });
+        if (dot > sep && hay.Length - dot - 1 >= 1 && hay.Length - dot - 1 <= 5) hay = hay.Substring(0, dot);
+        return WordMatch(hay, pat);
+    }
     static bool WordMatch(string hay, string pat) {
         if (pat.Length == 0) return false;
         int idx = 0;
@@ -736,6 +763,43 @@ function Get-FileBytesText {
         } finally { $fs.Dispose() }
         return [System.Text.Encoding]::ASCII.GetString($buf)
     } catch { return $null }
+}
+
+function Find-AsciiNeedles {
+    # Cherche des chaines ASCII dans un fichier ENTIER (meme verrouille), par blocs avec chevauchement :
+    # un historique de navigateur depasse 50 Mo chez un gros utilisateur, et Get-FileBytesText le
+    # tronquait sans le dire (revue 08/10). Rend les chaines trouvees et le nombre d'octets lus.
+    param([string]$Path, [string[]]$Needles, [int]$ChunkBytes = 16MB)
+    $found = New-Object 'System.Collections.Generic.HashSet[string]' ([StringComparer]::OrdinalIgnoreCase)
+    # Minuscules UNE fois par bloc + recherche Ordinal : OrdinalIgnoreCase coutait 5 s sur 15 Mo x 31 domaines.
+    $need = @($Needles | Where-Object { $_ } | ForEach-Object { $_.ToLowerInvariant() })
+    $overlap = [Math]::Max(0, (@($need | ForEach-Object { $_.Length }) | Measure-Object -Maximum).Maximum - 1)
+    $read = [long]0; $tail = ''
+    $fs = [System.IO.File]::Open($Path, [System.IO.FileMode]::Open, [System.IO.FileAccess]::Read, [System.IO.FileShare]::ReadWrite)
+    try {
+        $buf = New-Object byte[] $ChunkBytes
+        while (($n = $fs.Read($buf, 0, $ChunkBytes)) -gt 0) {
+            $read += $n
+            $text = $tail + [System.Text.Encoding]::ASCII.GetString($buf, 0, $n).ToLowerInvariant()
+            foreach ($d in $need) { if (-not $found.Contains($d) -and $text.IndexOf($d, [StringComparison]::Ordinal) -ge 0) { [void]$found.Add($d) } }
+            $tail = if ($overlap -gt 0 -and $text.Length -gt $overlap) { $text.Substring($text.Length - $overlap) } else { $text }
+        }
+    } finally { $fs.Dispose() }
+    [pscustomobject]@{ Found = @($found); BytesRead = $read }
+}
+
+function Get-BrowserHistoryGlobs {
+    # PUR. Bases d'historique par compte. Opera GX (tres joue) et Vivaldi ajoutes le 08/10 ; le WAL Firefox
+    # porte les visites RECENTES tant que Firefox ne les a pas fusionnees dans places.sqlite.
+    param([string]$Local, [string]$Roaming)
+    @("$Local\Google\Chrome\User Data\*\History",
+      "$Local\Microsoft\Edge\User Data\*\History",
+      "$Local\BraveSoftware\Brave-Browser\User Data\*\History",
+      "$Local\Vivaldi\User Data\*\History",
+      "$Roaming\Mozilla\Firefox\Profiles\*\places.sqlite",
+      "$Roaming\Mozilla\Firefox\Profiles\*\places.sqlite-wal",
+      "$Roaming\Opera Software\Opera Stable\History",
+      "$Roaming\Opera Software\Opera GX Stable\History")
 }
 
 function ConvertFrom-Rot13 {
@@ -1376,7 +1440,9 @@ function Test-CheatNameMatch {
     if ([string]::IsNullOrEmpty($Text)) { return $false }
     $long  = @($Patterns | Where-Object { $_ -and $_.Length -ge 8 })
     $short = @($Patterns | Where-Object { $_ -and $_.Length -lt 8 })
-    return ((Test-AnyPattern $Text $long) -or (Test-AnyWord $Text $short))
+    # Un motif COURT ne compte pas dans l'extension : 'kbfzc3ir.xim' (temporaire reel, mesure 08/10) n'est pas XIM.
+    $noExt = $Text -replace '\.[A-Za-z0-9]{1,5}$', ''
+    return ((Test-AnyPattern $Text $long) -or (Test-AnyWord $noExt $short))
 }
 
 function Test-WipeToolName {
@@ -1685,7 +1751,7 @@ function Get-AntiForensicAssessment {
     # donc WARN) / UNREADABLE = dossier absent ou refuse (on ne sait pas, donc NA).
     param(
         [int]$FlagCount, [int]$WarnCount,
-        [ValidateSet('OK','DISABLED','UNREADABLE')] [string]$PrefetchState = 'OK'
+        [ValidateSet('OK','DISABLED','UNREADABLE','FROZEN')] [string]$PrefetchState = 'OK'
     )
     if ($FlagCount -gt 0) {
         return @{ Status='FLAG'; Severity=2; Summary="$FlagCount outil(s) d'effacement securise QUI A TOURNE (wipe avant le check ?)" }
@@ -1698,10 +1764,24 @@ function Get-AntiForensicAssessment {
     if ($PrefetchState -eq 'UNREADABLE') {
         return @{ Status='NA'; Severity=0; Summary="Prefetch illisible : impossible de dire si un outil de wipe a tourne (ce n'est PAS 'aucun')$suffix" }
     }
+    if ($PrefetchState -eq 'FROZEN' -and $WarnCount -eq 0) {
+        # Pas une alerte (couper SysMain est un reglage gaming courant) mais pas un "bien lu" non plus.
+        return @{ Status='INFO'; Severity=0; Summary="Aucun outil de wipe connu, mais le Prefetch est fige (SysMain coupe ou plus rien d'ecrit depuis le demarrage) : un wipe RECENT n'y laisserait pas de trace" }
+    }
     if ($WarnCount -gt 0) {
         return @{ Status='WARN'; Severity=1; Summary="$WarnCount nettoyeur(s) courant(s) (dual-use, a verifier)" }
     }
     @{ Status='OK'; Severity=0; Summary='Aucun outil de wipe connu, et la trace d execution (Prefetch) a bien ete lue' }
+}
+
+function Get-PrefetchFreshness {
+    # PUR. Le Prefetch est ecrit par le service SysMain : coupe (reglage "gaming" courant), les anciens .pf
+    # restent mais plus rien de neuf n'arrive. Fige aussi si aucun .pf n'a ete ecrit depuis le demarrage
+    # alors que le PC tourne depuis plus de 10 min (tout lancement d'exe en ecrit un).
+    param($NewestPf, $BootTime, [string]$SysMainStartType, [datetime]$Now = (Get-Date))
+    if ($SysMainStartType -eq 'Disabled') { return 'FROZEN' }
+    if ($null -ne $NewestPf -and $null -ne $BootTime -and $NewestPf -lt $BootTime -and ($Now - $BootTime).TotalMinutes -gt 10) { return 'FROZEN' }
+    return 'OK'
 }
 
 function Probe-AntiForensic {
@@ -1721,6 +1801,14 @@ function Probe-AntiForensic {
     if ($pfState -eq 'OK') {
         try { $pf = @(Get-ChildItem "$script:SysDrive\Windows\Prefetch" -Filter *.pf -File -ErrorAction Stop) }
         catch { $pfState = 'UNREADABLE'; $details.Add("Prefetch non lisible : $($_.Exception.Message.Split([char]10)[0])") }
+        if ($pfState -eq 'OK') {
+            $newest = $null; if ($pf.Count -gt 0) { $newest = ($pf | Sort-Object LastWriteTime -Descending | Select-Object -First 1).LastWriteTime }
+            $boot = $null; try { $boot = (Get-CimInstance Win32_OperatingSystem -ErrorAction Stop).LastBootUpTime } catch { }
+            $sm = ''; try { $sm = [string](Get-Service SysMain -ErrorAction Stop).StartType } catch { }
+            if ((Get-PrefetchFreshness -NewestPf $newest -BootTime $boot -SysMainStartType $sm) -eq 'FROZEN') {
+                $pfState = 'FROZEN'; $details.Add("Prefetch FIGE : SysMain = '$sm', dernier .pf ecrit le $newest, demarrage le $boot.")
+            }
+        }
     } else {
         $details.Add("Prefetch DESACTIVE dans le registre (EnablePrefetcher = 0).")
     }
@@ -1798,11 +1886,7 @@ function Probe-Browsers {
     foreach ($pr in $pairs) {
         $local = $pr[0]; $roaming = $pr[1]
         if (-not $local -or -not $roaming) { continue }
-        $dbs += "$local\Google\Chrome\User Data\*\History",
-            "$local\Microsoft\Edge\User Data\*\History",
-            "$local\BraveSoftware\Brave-Browser\User Data\*\History",
-            "$roaming\Mozilla\Firefox\Profiles\*\places.sqlite",
-            "$roaming\Opera Software\Opera Stable\History"
+        $dbs += @(Get-BrowserHistoryGlobs -Local $local -Roaming $roaming)
     }
     $checked = 0
     $seenDb = @{}
@@ -1813,11 +1897,10 @@ function Probe-Browsers {
             $seenDb[$f.FullName.ToLowerInvariant()] = $true
             $checked++
             $details.Add("Base navigateur : $($f.FullName)  (modifiee $($f.LastWriteTime))")
-            $text = Get-FileBytesText $f.FullName
-            if ($null -eq $text) { $details.Add("  (verrouillee/illisible)"); continue }
-            foreach($d in $domains){
-                if ($text.IndexOf($d, [System.StringComparison]::OrdinalIgnoreCase) -ge 0) { $hits.Add("$d  (dans $($f.Name))") }
-            }
+            $r = $null
+            try { $r = Find-AsciiNeedles -Path $f.FullName -Needles $domains.ToArray() } catch { }
+            if ($null -eq $r) { $details.Add("  (verrouillee/illisible)"); continue }
+            foreach($d in $r.Found){ $hits.Add("$d  (dans $($f.Name))") }
         }
     }
     if ($checked -eq 0) {
@@ -2861,13 +2944,15 @@ function Probe-GpcScripts {
     $extOnly = New-Object System.Collections.Generic.List[string]
     # Zones utilisateur usuelles seulement (pas tout le disque : couteux + le .gpc arrive par download).
     $roots = @(@(Get-UserFolderRoots) + @($env:TEMP)) | Select-Object -Unique
+    $fast = $true; try { Initialize-UsnReader } catch { $fast = $false }
     foreach ($r in $roots) {
         if (-not (Test-Path $r)) { continue }
         try {
-            foreach ($f in (Get-ChildItem -LiteralPath $r -Recurse -File -Filter *.gpc -Force -ErrorAction SilentlyContinue)) {
+            $paths = if ($fast) { @([DexCheckUsnReader]::FindFiles($r, '.gpc')) } else { @(Get-ChildItem -LiteralPath $r -Recurse -File -Filter *.gpc -Force -ErrorAction SilentlyContinue | ForEach-Object { $_.FullName }) }
+            foreach ($fp in $paths) {
                 $txt = ''
-                try { $txt = (Get-Content -LiteralPath $f.FullName -TotalCount 500 -ErrorAction SilentlyContinue) -join "`n" } catch { }
-                if (Test-IsGpcScript $txt) { $confirmed.Add($f.FullName) } else { $extOnly.Add($f.FullName) }
+                try { $txt = (Get-Content -LiteralPath $fp -TotalCount 500 -ErrorAction SilentlyContinue) -join "`n" } catch { }
+                if (Test-IsGpcScript $txt) { $confirmed.Add($fp) } else { $extOnly.Add($fp) }
             }
         } catch { }
     }
