@@ -475,6 +475,51 @@ Test-Case "PcaGeneralDb : un loader RENOMME 'a.exe' est trahi par son NOM DE PRO
     (Test-AnyWord (Get-PcaSearchText $pcaGenE[1]) $flag) -and -not (Test-AnyWord (Get-PcaSearchText $pcaGenE[0]) $flag)
 }
 
+# --- Marque COLLEE (08/10) : 'EngineOwningLoader.exe' echappait a toutes les sondes anti-wipe (mot entier) ---
+Test-Case "Test-FlagName : marque longue collee (EngineOwningLoader) = oui ; 'xim' dans Maxim / 'cronus' dans Chronuscope = non" {
+    $f = Get-CheatFlagPatterns
+    (Test-FlagName 'C:\Users\x\Downloads\EngineOwningLoader.exe' $f) -and (Test-FlagName 'PHANTOMOVERLAYSETUP.EXE-1A2B.pf' $f) -and
+    (-not (Test-FlagName 'C:\Music\Maxim - Carmen.mp3' $f)) -and (-not (Test-FlagName 'Chronuscope.exe' $f)) -and (Test-FlagName 'xim_manager.exe' $f)
+}
+Test-Case "Anti-wipe : corbeille / MPLog / PCA voient 'EngineOwningLoader.exe' (helper partage Get-RecycleHits)" {
+    (Get-RecycleHits @([pscustomobject]@{ Path = 'C:\x\EngineOwningLoader.exe' })).Flag.Count -eq 1
+}
+Test-Case "Plus AUCUN match FLAG en mot entier seul dans le script : tout passe par Test-FlagName (garde structurel)" {
+    $src = [IO.File]::ReadAllText($ScriptPath)
+    -not [regex]::IsMatch($src, '(?i)Test-AnyWord\s+(\([^)]*\)|\S+)\s+\$flagPat')
+}
+Test-Case "USN (C#) : FlagMatch voit la marque longue collee, garde le mot entier pour les courtes" {
+    Initialize-UsnReader
+    ([DexCheckUsnReader]::FlagMatch('c:\x\engineowningloader.exe', 'engineowning')) -and
+    (-not [DexCheckUsnReader]::FlagMatch('c:\music\maxim.mp3', 'xim')) -and ([DexCheckUsnReader]::FlagMatch('c:\x\xim_manager.exe', 'xim'))
+}
+
+# --- MPLog Defender : noms de process et chemins vus par Defender (~10 j), meme sans detection ---
+$mpTxt = @"
+2026-10-01T20:11:02.100Z ProcessImageName: testhost.exe, TotalTime: 12, Count: 3
+2026-10-01T20:12:00.000Z ProcessImageName: engineowning.exe, TotalTime: 40, Count: 1
+2026-10-01T20:13:00.000Z ReportLowfi(C:\Users\x\Downloads\fabric_loader.exe, 0xd278383d) from x
+2026-10-01T20:14:00.000Z ReportLowfi(\Device\HarddiskVolume3\Program Files\Everything\Everything.exe, 0x1) from y
+"@
+$mpNames = @(Get-MpLogNames $mpTxt)
+Test-Case "Get-MpLogNames : noms de ProcessImageName + chemins complets (lettre ou \Device\HarddiskVolumeN)" {
+    ($mpNames -contains 'testhost.exe') -and ($mpNames -contains 'engineowning.exe') -and
+    ($mpNames -contains 'C:\Users\x\Downloads\fabric_loader.exe') -and (@($mpNames | Where-Object { $_ -like '*Everything.exe' }).Count -eq 1) -and
+    (@(Get-MpLogNames '').Count -eq 0) -and (@(Get-MpLogNames $null).Count -eq 0)
+}
+Test-Case "MPLog : loader au nom distinctif = FLAG, nom generique = WARN, testhost/Everything = rien" {
+    $h = Get-RecycleHits @($mpNames | ForEach-Object { [pscustomobject]@{ Path = $_ } })
+    ($h.Flag.Count -eq 1) -and ($h.Flag[0].Path -eq 'engineowning.exe') -and ($h.Warn.Count -eq 1) -and ($h.Warn[0].Path -like '*fabric_loader.exe')
+}
+Test-Case "MPLog : lecture PARTAGEE d'un fichier deja ouvert en ecriture (le log actif est verrouille)" {
+    $p = Join-Path $env:TEMP ('dexcheck-mplog-' + [guid]::NewGuid().ToString('N') + '.log')
+    $w = New-Object IO.FileStream($p, 'Create', 'Write', 'ReadWrite')
+    try {
+        $b = [Text.Encoding]::Unicode.GetBytes("ProcessImageName: a.exe, x"); $w.Write($b, 0, $b.Length); $w.Flush()
+        (Read-SharedText -Path $p -Encoding ([Text.Encoding]::Unicode)) -match 'a\.exe'
+    } finally { $w.Dispose(); Remove-Item -LiteralPath $p -Force -ErrorAction SilentlyContinue }
+}
+
 # --- Corbeille : parseur pur des fichiers $I (chemin d'origine + heure de suppression) ---
 function New-RecycleInfoBytes([int]$Version, [string]$Path, [long]$Size, [datetime]$DeletedUtc) {
     $ms = New-Object IO.MemoryStream; $bw = New-Object IO.BinaryWriter($ms)

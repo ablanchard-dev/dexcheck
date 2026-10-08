@@ -323,6 +323,9 @@ public static class DexCheckUsnReader {
         public long LastRecordTicks = 0;  // horodatage du dernier enregistrement LU, tous types (pas seulement suppressions)
     }
     static bool IsWordCh(char c) { return (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9'); }
+    // Nom FLAG : marque LONGUE (>= 8) = sous-chaine ('engineowningloader.exe'), courte = mot entier ('xim' != 'maxim').
+    // Meme regle que Test-CheatNameMatch cote PowerShell.
+    public static bool FlagMatch(string hay, string pat) { return pat.Length >= 8 ? hay.IndexOf(pat, StringComparison.Ordinal) >= 0 : WordMatch(hay, pat); }
     static bool WordMatch(string hay, string pat) {
         if (pat.Length == 0) return false;
         int idx = 0;
@@ -414,7 +417,7 @@ public static class DexCheckUsnReader {
                         if (nm != null) {
                             string low = nm.ToLowerInvariant();
                             bool isFlag = false;
-                            for (int k = 0; k < fp.Length; k++) { if (WordMatch(low, fp[k])) { isFlag = true; break; } }
+                            for (int k = 0; k < fp.Length; k++) { if (FlagMatch(low, fp[k])) { isFlag = true; break; } }
                             if (isFlag) {
                                 // FLAG = liste prioritaire : un flot de noms generiques ne peut PAS l'evincer.
                                 if (res.FlagSuspects.Count < maxFlag) res.FlagSuspects.Add(new Rec { Name = nm, Time = dt, Reason = reason, Attributes = attrs });
@@ -630,6 +633,7 @@ $script:ProbeMeaning = @{
     GPC       = @{ Shows="un fichier .gpc (script de l'ecosysteme Cronus) est present"; ProvesNot="une extension .gpc seule peut etre une collision ; sans le contenu GPC ce n'est pas confirme"; ShowsFlag="un script GPC CONFIRME par son contenu (set_val/combo/event_press) = macro anti-recoil ecrite pour un boitier Cronus Zen/Max"; ProvesNotFlag="le script prouve la preparation d'un anti-recoil Cronus, pas son usage en match ; le boitier lui-meme se voit a l'USB / au check visuel" }
     SHADOW    = @{ Shows="une commande a supprime les points de restauration Windows (Shadow Copies) - la ou vivent des versions 'supprimees' de fichiers"; ProvesNot="supprimer les shadow copies est aussi une maintenance admin legitime (liberer de l'espace, reparer) ; la commande dans l'historique n'est pas une preuve de triche - a recouper" }
     RECYCLE   = @{ Shows="un fichier au nom generique (loader/cheat...) a ete jete a la corbeille, avec son chemin d'origine et l'heure"; ProvesNot="un nom generique reste dual-use (mod-loader, outil) ; jeter un fichier n'est pas l'utiliser"; ShowsFlag="un fichier au nom de cheat DISTINCTIF a ete jete a la corbeille, a telle heure, depuis tel dossier (le `$I garde le chemin meme si le nom du fichier en corbeille est aleatoire)"; ProvesNotFlag="ca prouve que le fichier etait sur la machine et a ete jete, pas qu'il a tourne en match ; une heure de suppression juste avant le check est en revanche parlante" }
+    MPLOG     = @{ Shows="Windows Defender a vu tourner un programme au nom generique (loader/cheat...) ces ~10 derniers jours, d'apres son journal interne"; ProvesNot="Defender voit tout ce qui tourne ; un nom generique reste dual-use, et voir n'est pas detecter"; ShowsFlag="Windows Defender a vu tourner un programme au nom de cheat DISTINCTIF ces ~10 derniers jours (journal interne MPLog, ecrit meme sans detection, que le nettoyage du Prefetch ou du registre ne touche pas)"; ProvesNotFlag="ca prouve l'execution recente sur cette machine, pas l'usage en match ; a confirmer par la VOD" }
     AIBOT     = @{ Shows="un Python de ce PC contient des pieces d'un aimbot par vision (capture d'ecran rapide + detecteur YOLO, ou la librairie d'un boitier souris makcu/kmbox)"; ProvesNot="chaque piece a un usage legitime (IA, streaming, robotique) ; deux pieces ne font pas un aimbot - demander au joueur a quoi sert ce projet"; ShowsFlag="un MEME Python reunit capture d'ecran rapide + detecteur YOLO + pilotage de la souris (boitier ou interception) = la recette exacte d'un aimbot par vision, qui ne touche pas la memoire du jeu"; ProvesNotFlag="ca prouve que l'outil est installe, pas qu'il a tourne en match ; ouvrir le dossier du projet et regarder la VOD" }
     WER       = @{ Shows="un programme a plante et Windows a garde son nom (WER)"; ProvesNot="un plantage n'est pas un usage en match ; tout plante sous Windows et un nom generique reste dual-use"; ShowsFlag="un cheat au nom DISTINCTIF a plante sur cette machine (WER l'a enregistre) = il tournait au moment du crash, meme efface depuis"; ProvesNotFlag="le crash prouve l'EXECUTION du cheat, pas le moment d'usage en partie ; le binaire efface n'est plus analysable - la trace WER, elle, a survecu" }
     MRU       = @{ Shows="un fichier a ete ouvert recemment (RecentDocs), une commande tapee dans Executer (RunMRU), ou un exe a ete lance (MuiCache garde son chemin)"; ProvesNot="ouvrir ou taper un nom n'est pas jouer avec ; un nom generique reste dual-use"; ShowsFlag="un fichier/commande/exe au nom de cheat DISTINCTIF a ete ouvert, tape dans Executer ou lance (traces HKCU RecentDocs/RunMRU/MuiCache qui survivent a la suppression du fichier)"; ProvesNotFlag="ca prouve un acces recent au fichier nomme, pas un usage en match ; a confirmer par la VOD" }
@@ -1061,8 +1065,8 @@ function Probe-ExecEvidence {
     if (@($hives.Unread).Count -gt 0) { $details.Add("NOTE : UserAssist non lu pour $(@($hives.Unread).Count) compte(s) Windows : $(@($hives.Unread) -join ', ') (deconnecte = ruche non chargee, la charger serait une ecriture ; acces refuse = relancer en admin). BAM/DAM couvre toujours tous les comptes.") }
     if (-not (Test-Admin)) { $details.Add("NOTE : sans admin, BAM/DAM (ruche SYSTEM) non lus -> couverture reduite a UserAssist (HKCU).") }
 
-    $flagHits = @($execs | Where-Object { Test-AnyWord ([string]$_.Path) $flagPat })
-    $warnHits = @($execs | Where-Object { (Test-AnyWord ([string]$_.Path) $warnPat) -and -not (Test-AnyWord ([string]$_.Path) $flagPat) })
+    $flagHits = @($execs | Where-Object { Test-FlagName ([string]$_.Path) $flagPat })
+    $warnHits = @($execs | Where-Object { (Test-AnyWord ([string]$_.Path) $warnPat) -and -not (Test-FlagName ([string]$_.Path) $flagPat) })
     if ($flagHits.Count -gt 0) {
         $details.Add("EXECUTIONS AU NOM DE CHEAT (distinctif, a survecu a la suppression) :")
         foreach ($h in (@($flagHits) | Sort-Object { $_.Time } -Descending | Select-Object -First 25)) {
@@ -1157,8 +1161,8 @@ function Probe-Shimcache {
     }
     $flagPat = Get-CheatFlagPatterns
     $warnPat = @($script:CheatWarnWords)
-    $flagHits = @($entries | Where-Object { Test-AnyWord ([string]$_.Path) $flagPat })
-    $warnHits = @($entries | Where-Object { (Test-AnyWord ([string]$_.Path) $warnPat) -and -not (Test-AnyWord ([string]$_.Path) $flagPat) })
+    $flagHits = @($entries | Where-Object { Test-FlagName ([string]$_.Path) $flagPat })
+    $warnHits = @($entries | Where-Object { (Test-AnyWord ([string]$_.Path) $warnPat) -and -not (Test-FlagName ([string]$_.Path) $flagPat) })
     if ($flagHits.Count -gt 0) {
         $details.Add("ENTREES AU NOM DE CHEAT (distinctif, a survecu a la suppression + reboot) :")
         foreach ($h in ($flagHits | Select-Object -First 25)) {
@@ -1256,8 +1260,8 @@ function Probe-Pca {
     $details.Add("Lancements PCA lus : $nDic dans PcaAppLaunchDic (chemin + derniere execution) + $nGen dans PcaGeneralDb (chemin + NOM DE PRODUIT + editeur : un exe renomme garde son nom de produit). Survit a la suppression du binaire ; capture AUSSI les exe lances depuis une cle USB ou un partage reseau.")
     $flagPat = Get-CheatFlagPatterns
     $warnPat = @($script:CheatWarnWords)
-    $flagHits = @($entries | Where-Object { Test-AnyWord (Get-PcaSearchText $_) $flagPat })
-    $warnHits = @($entries | Where-Object { $txt = Get-PcaSearchText $_; (Test-AnyWord $txt $warnPat) -and -not (Test-AnyWord $txt $flagPat) })
+    $flagHits = @($entries | Where-Object { Test-FlagName (Get-PcaSearchText $_) $flagPat })
+    $warnHits = @($entries | Where-Object { $txt = Get-PcaSearchText $_; (Test-AnyWord $txt $warnPat) -and -not (Test-FlagName $txt $flagPat) })
     if ($flagHits.Count -gt 0) {
         $details.Add("LANCEMENTS AU NOM DE CHEAT (distinctif, a survecu a la suppression) :")
         foreach ($h in ($flagHits | Sort-Object { $_.Time } -Descending | Select-Object -First 25)) {
@@ -1350,8 +1354,8 @@ function Probe-Prefetch {
         # (ds4windows/rewasd/x360ce... = ultra courant chez un joueur legitime, PAS un SUSPECT).
         $flagPat = Get-CheatFlagPatterns
         $warnPat = Get-PrefetchWarnPatterns
-        $flagHits = @($pf | Where-Object { Test-AnyWord $_.Name $flagPat })
-        $warnHits = @($pf | Where-Object { (Test-AnyWord $_.Name $warnPat) -and -not (Test-AnyWord $_.Name $flagPat) })
+        $flagHits = @($pf | Where-Object { Test-FlagName $_.Name $flagPat })
+        $warnHits = @($pf | Where-Object { (Test-AnyWord $_.Name $warnPat) -and -not (Test-FlagName $_.Name $flagPat) })
         if ($flagHits.Count -gt 0) {
             $status='FLAG'; $sev=2; $summary="Prefetch : $($flagHits.Count) trace(s) au nom de cheat distinctif"
             foreach($h in $flagHits){ $details.Add("  CHEAT : $($h.Name)  (exec le $($h.LastWriteTime))") }
@@ -1388,6 +1392,14 @@ function Get-PrefetchWarnPatterns {
     $p = @($script:CheatWarnWords)
     foreach ($t in $script:InputTools) { if ([int]$t.Severity -ge 1) { $p += $t.App } }
     return $p
+}
+
+function Test-FlagName {
+    # PUR. Regle UNIQUE des noms FLAG dans les sondes anti-wipe (Prefetch, PCA, EXEC, Shimcache, corbeille,
+    # MPLog, exclusions, injection...) : marque longue en sous-chaine, courte en mot entier. Avant le 08/10,
+    # le mot entier seul laissait passer 'EngineOwningLoader.exe' partout sauf PROC/PERSIST.
+    param([string]$Text, [string[]]$Patterns)
+    Test-CheatNameMatch $Text $Patterns
 }
 
 function Get-PersistencePatterns {
@@ -1865,7 +1877,7 @@ function Get-PsHistoryHits {
         $target = ''
         $m = [regex]::Matches($ln, '(?i)https?://[^\s''"|)]+')
         if ($m.Count -gt 0) { $target = (($m | ForEach-Object { $_.Value }) -join ' ') }
-        $isFlag = ($target -ne '') -and (Test-AnyWord $target $flagPatterns)
+        $isFlag = ($target -ne '') -and (Test-FlagName $target $flagPatterns)
         $hits.Add([pscustomobject]@{ Line=$ln.Trim(); Target=$target; IsFlag=$isFlag })
     }
     return ,$hits
@@ -2014,8 +2026,8 @@ function Get-RecycleHits {
     $warnPat = @($script:CheatWarnWords)
     $ok = @($Entries | Where-Object { $null -ne $_ })
     [pscustomobject]@{
-        Flag = @($ok | Where-Object { Test-AnyWord ([string]$_.Path) $flagPat })
-        Warn = @($ok | Where-Object { (Test-AnyWord ([string]$_.Path) $warnPat) -and -not (Test-AnyWord ([string]$_.Path) $flagPat) })
+        Flag = @($ok | Where-Object { Test-FlagName ([string]$_.Path) $flagPat })
+        Warn = @($ok | Where-Object { (Test-AnyWord ([string]$_.Path) $warnPat) -and -not (Test-FlagName ([string]$_.Path) $flagPat) })
     }
 }
 
@@ -2883,7 +2895,7 @@ function Get-WerCrashHits {
     foreach ($n in $Names) {
         $s = [string]$n
         if ([string]::IsNullOrEmpty($s)) { continue }
-        if (Test-AnyWord $s $FlagPatterns) { $flag.Add($s) }
+        if (Test-FlagName $s $FlagPatterns) { $flag.Add($s) }
         elseif (Test-AnyWord $s $WarnPatterns) { $warn.Add($s) }
     }
     return @{ Flag=$flag; Warn=$warn }
@@ -3057,7 +3069,7 @@ function Get-MotwCheatHits {
         if ([string]::IsNullOrEmpty($url)) { continue }
         $why = $null
         if (Test-AnyPattern $url $Domains) { $why = "telecharge depuis un domaine de cheat" }
-        elseif (Test-AnyWord ($url + ' ' + $file) $FlagPatterns) { $why = "provenance/nom de cheat distinctif" }
+        elseif (Test-FlagName ($url + ' ' + $file) $FlagPatterns) { $why = "provenance/nom de cheat distinctif" }
         if ($why) { $hits.Add([pscustomobject]@{ File=$file; Url=$url; Why=$why }) }
     }
     return ,$hits
@@ -3178,8 +3190,8 @@ function Probe-DefenderExclusions {
     # zone temp = WARN (un mod-loader peut etre legitimement exclu).
     $flagPat = Get-CheatFlagPatterns
     $cheatHit = $false
-    foreach ($x in $all) { if (Test-AnyWord ([string]$x) $flagPat) { $cheatHit = $true; $details.Add("EXCLUSION AU NOM DE CHEAT DISTINCTIF : $x") } }
-    $genericHits = @($all | Where-Object { (Test-AnyWord ([string]$_) $script:CheatWarnWords) -and -not (Test-AnyWord ([string]$_) $flagPat) })
+    foreach ($x in $all) { if (Test-FlagName ([string]$x) $flagPat) { $cheatHit = $true; $details.Add("EXCLUSION AU NOM DE CHEAT DISTINCTIF : $x") } }
+    $genericHits = @($all | Where-Object { (Test-AnyWord ([string]$_) $script:CheatWarnWords) -and -not (Test-FlagName ([string]$_) $flagPat) })
     foreach ($x in $genericHits) { $details.Add("Exclusion au nom generique (dual-use) : $x") }
     $riskyZones = @('\temp\','\downloads\','\appdata\local\temp\','\users\public\','\desktop\')
     $risky = @($paths | Where-Object { Test-AnyPattern ([string]$_) $riskyZones })
@@ -3211,7 +3223,7 @@ function Get-DefenderThreatAssessment {
         $name = [string]$th.Name; $path = [string]$th.Path
         $hay = ($name + ' ' + $path).Trim()
         if ([string]::IsNullOrEmpty($hay)) { continue }
-        if (Test-AnyWord $hay $FlagPatterns) {
+        if (Test-FlagName $hay $FlagPatterns) {
             $flag.Add($hay)                       # cheat NOMME connu detecte par Microsoft => FLAG
         } elseif (Test-AnyPattern $name $strongCat) {
             $warn.Add($hay)                       # Microsoft dit "outil de triche" mais generique => WARN (modo juge)
@@ -3222,6 +3234,58 @@ function Get-DefenderThreatAssessment {
     $status = if ($flag.Count -gt 0) { 'FLAG' } elseif ($warn.Count -gt 0) { 'WARN' } elseif ($info.Count -gt 0) { 'INFO' } else { 'OK' }
     $sev    = if ($flag.Count -gt 0) { 2 } elseif ($warn.Count -gt 0) { 1 } else { 0 }
     @{ Status=$status; Severity=$sev; Flag=$flag; Warn=$warn; Info=$info }
+}
+
+function Read-SharedText {
+    # Lecture SEULE d'un fichier qu'un autre process tient ouvert en ecriture (le MPLog actif de Defender) :
+    # File.ReadAllText refuse ("en cours d'utilisation", mesure 08/10) ; FileShare.ReadWrite passe.
+    param([string]$Path, [Text.Encoding]$Encoding = [Text.Encoding]::UTF8)
+    $fs = New-Object IO.FileStream($Path, [IO.FileMode]::Open, [IO.FileAccess]::Read, ([IO.FileShare]::ReadWrite -bor [IO.FileShare]::Delete))
+    try { $sr = New-Object IO.StreamReader($fs, $Encoding, $true); return $sr.ReadToEnd() } finally { $fs.Dispose() }
+}
+
+function Get-MpLogNames {
+    # PUR. Noms de process (ProcessImageName) et chemins d'exe/dll/sys que Defender a vus. Ce journal
+    # interne (~10 j, MPLog-*.log) ecrit meme SANS detection et n'est pas touche par un nettoyage du
+    # Prefetch ou du registre. Source : CrowdStrike, "How to use Microsoft Protection Logging".
+    param([string]$Text)
+    $set = New-Object 'System.Collections.Generic.HashSet[string]' ([StringComparer]::OrdinalIgnoreCase)
+    if ([string]::IsNullOrEmpty($Text)) { return @() }
+    foreach ($m in [regex]::Matches($Text, 'ProcessImageName:\s*([^,\r\n]+)')) { [void]$set.Add($m.Groups[1].Value.Trim()) }
+    foreach ($m in [regex]::Matches($Text, '(?:[A-Za-z]:|\\Device\\HarddiskVolume\d+)\\[^,\r\n()"]+?\.(?:exe|dll|sys)\b')) { [void]$set.Add($m.Value) }
+    return [string[]]@($set)   # deroule : @(Get-MpLogNames) = la liste, pas une liste d'une liste
+}
+
+function Probe-MpLog {
+    $details = New-Object System.Collections.Generic.List[string]
+    $dir = Join-Path $env:ProgramData 'Microsoft\Windows Defender\Support'
+    $files = @(); try { $files = @(Get-ChildItem -LiteralPath $dir -Filter 'MPLog-*.log' -File -ErrorAction Stop) } catch { }
+    if ($files.Count -eq 0) {
+        return (New-ProbeResult -Id 'MPLOG' -Name 'Journal interne Defender (MPLog)' -Status 'NA' -Severity 0 -Summary "MPLog absent ou illisible (admin requis, ou Defender remplace par un autre antivirus)" -Details @("$dir : aucun MPLog-*.log lisible."))
+    }
+    $names = New-Object 'System.Collections.Generic.HashSet[string]' ([StringComparer]::OrdinalIgnoreCase)
+    $read = 0
+    foreach ($f in $files) {
+        try { foreach ($n in (Get-MpLogNames (Read-SharedText -Path $f.FullName -Encoding ([Text.Encoding]::Unicode)))) { [void]$names.Add($n) }; $read++ }
+        catch { $details.Add("$($f.Name) illisible : $($_.Exception.Message.Split([char]10)[0])") }
+    }
+    if ($read -eq 0) {
+        return (New-ProbeResult -Id 'MPLOG' -Name 'Journal interne Defender (MPLog)' -Status 'NA' -Severity 0 -Summary "MPLog present mais illisible" -Details $details)
+    }
+    $oldest = ($files | Sort-Object LastWriteTime | Select-Object -First 1).Name
+    $details.Add("MPLog lus : $read fichier(s) (le plus ancien : $oldest), $($names.Count) noms de process / chemins vus par Defender. Ecrit meme sans detection ; survit au nettoyage du Prefetch et du registre.")
+    $h = Get-RecycleHits @($names | ForEach-Object { [pscustomobject]@{ Path = $_ } })
+    if ($h.Flag.Count -gt 0) {
+        $details.Add("VU PAR DEFENDER, NOM DE CHEAT DISTINCTIF :")
+        foreach ($x in ($h.Flag | Select-Object -First 25)) { $details.Add("  $($x.Path)") }
+        return (New-ProbeResult -Id 'MPLOG' -Name 'Journal interne Defender (MPLog)' -Status 'FLAG' -Severity 2 -Summary "$($h.Flag.Count) programme(s) au nom de cheat distinctif vus par Defender" -Details $details)
+    }
+    if ($h.Warn.Count -gt 0) {
+        $details.Add("VU PAR DEFENDER, NOM GENERIQUE (loader/cheat... dual-use, a verifier) :")
+        foreach ($x in ($h.Warn | Select-Object -First 25)) { $details.Add("  $($x.Path)") }
+        return (New-ProbeResult -Id 'MPLOG' -Name 'Journal interne Defender (MPLog)' -Status 'WARN' -Severity 1 -Summary "$($h.Warn.Count) programme(s) au nom generique vus par Defender - a verifier" -Details $details)
+    }
+    New-ProbeResult -Id 'MPLOG' -Name 'Journal interne Defender (MPLog)' -Status 'OK' -Severity 0 -Summary "$($names.Count) noms vus par Defender (~10 j), aucun nom suspect" -Details $details
 }
 
 function Probe-DefenderThreats {
@@ -3344,7 +3408,7 @@ function Get-DriverInstallHits {
     if ($null -eq $installs) { return ,$hits }
     foreach ($i in $installs) {
         $hay = ('{0} {1}' -f $i.Name, $i.Path)
-        if (Test-AnyWord $hay $flagPatterns) {
+        if (Test-FlagName $hay $flagPatterns) {
             $hits.Add([pscustomobject]@{ Name=$i.Name; Path=$i.Path; Time=$i.Time; Level='FLAG' })
         } elseif (Test-AnyWord $hay $byovdPatterns) {
             $hits.Add([pscustomobject]@{ Name=$i.Name; Path=$i.Path; Time=$i.Time; Level='WARN' })
@@ -3407,7 +3471,7 @@ function Get-CiLogHits {
             $p = $m.Value.TrimEnd('.', ',', ';', ')')
             if ($seen.ContainsKey($p)) { continue }; $seen[$p] = $true
             $file = ''; try { $file = [System.IO.Path]::GetFileName($p) } catch { $file = $p }
-            if (Test-AnyWord $p $FlagPatterns) { $hits.Add([pscustomobject]@{ Id=$e.Id; Time=$e.Time; Path=$p; Level='FLAG' }) }
+            if (Test-FlagName $p $FlagPatterns) { $hits.Add([pscustomobject]@{ Id=$e.Id; Time=$e.Time; Path=$p; Level='FLAG' }) }
             elseif ($file -match '(?i)\.sys$')  { $hits.Add([pscustomobject]@{ Id=$e.Id; Time=$e.Time; Path=$p; Level='WARN' }) }
         }
     }
@@ -3468,7 +3532,7 @@ function Probe-Injection {
             $enProp = $pp.PSObject.Properties['LoadAppInit_DLLs']
             $en = if ($null -ne $enProp) { [int]$enProp.Value } else { 0 }
             $line = "AppInit_DLLs = $ai (LoadAppInit_DLLs=$en)"
-            if (Test-AnyWord $ai $flagPat) { $flag.Add($line) } else { $warn.Add($line) }
+            if (Test-FlagName $ai $flagPat) { $flag.Add($line) } else { $warn.Add($line) }
         } catch { }
     }
     # AppCertDLLs
@@ -3482,7 +3546,7 @@ function Probe-Injection {
                     $v = [string]$p.Value
                     if ([string]::IsNullOrWhiteSpace($v)) { continue }
                     $line = "AppCertDLL $($p.Name) = $v"
-                    if (Test-AnyWord $v $flagPat) { $flag.Add($line) } else { $warn.Add($line) }
+                    if (Test-FlagName $v $flagPat) { $flag.Add($line) } else { $warn.Add($line) }
                 }
             }
         }
@@ -3500,7 +3564,7 @@ function Probe-Injection {
                     $dbg = [string]$dbgProp.Value
                     if ([string]::IsNullOrWhiteSpace($dbg)) { continue }
                     $line = "IFEO Debugger sur $($sub.PSChildName) -> $dbg"
-                    if (Test-AnyWord $dbg $flagPat) { $flag.Add($line) } else { $warn.Add($line) }
+                    if (Test-FlagName $dbg $flagPat) { $flag.Add($line) } else { $warn.Add($line) }
                 } catch { }
             }
         }
@@ -3639,7 +3703,7 @@ $script:CoreEvidenceIds = @('PREFETCH','SHIMCACHE','DELFILES','USN','EXEC','PCA'
 # corroboree -> ROUGE. CILOG ajoute le 14/09 : un refus de chargement de driver au nom de cheat est ecrit
 # par le noyau dans son propre journal, independamment du systeme de fichiers (prefetch/USN) et de la
 # ruche (shimcache/PCA) : c'est une source de corroboration de plus, pas un doublon.
-$script:AntiWipeIds = @('DELFILES','EXEC','SHIMCACHE','PCA','PREFETCH','CILOG')
+$script:AntiWipeIds = @('DELFILES','EXEC','SHIMCACHE','PCA','PREFETCH','CILOG','MPLOG')
 
 function Get-Verdict {
     param($results)
@@ -4029,6 +4093,7 @@ function Invoke-DexCheck {
         @{ Name='Manipulation input / anti-recoil'; Fn=${function:Probe-InputManipulation} }
         @{ Name='Historique USB (devices debranches)'; Fn=${function:Probe-UsbHistory} }
         @{ Name='Historique menaces Defender';    Fn=${function:Probe-DefenderThreats} }
+        @{ Name='Journal interne Defender (MPLog)'; Fn=${function:Probe-MpLog} }
         @{ Name='Scripts anti-recoil Cronus (.gpc)'; Fn=${function:Probe-GpcScripts} }
         @{ Name="Rapports d'erreur (WER, anti-wipe)"; Fn=${function:Probe-WerCrashes} }
         @{ Name='Fichiers recents / Executer (RecentDocs, RunMRU)'; Fn=${function:Probe-RecentActivity} }
