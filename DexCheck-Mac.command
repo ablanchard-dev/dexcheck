@@ -89,6 +89,19 @@ screencap_unknown() {
   done
 }
 
+# safe_token TEXTE -> utilisable dans un nom de fichier et dans le HTML du rapport.
+safe_token() { printf '%s' "$1" | tr -c 'A-Za-z0-9._-' '_'; }
+
+# private_dir DOSSIER -> ce dossier s'il est a nous, sinon un dossier neuf. En --deep le script tourne
+# en root : dans /tmp, un lien ou un dossier pose par un autre compte le ferait ecrire ailleurs.
+private_dir() {
+  if [ ! -L "$1" ] && { [ ! -e "$1" ] || [ -O "$1" ]; } && mkdir -p "$1" 2>/dev/null; then
+    printf '%s' "$1"
+  else
+    mktemp -d
+  fi
+}
+
 # invoking_home UID SUDO_USER HOME -> le dossier du joueur qui a lance le check. Le mode --deep se
 # lance avec sudo : selon la configuration de sudo, $HOME y vaut /var/root, et la base TCC lue
 # (detection du Full Disk Access, enregistrement d'ecran, accessibilite) etait alors celle de root.
@@ -198,6 +211,14 @@ run_self_test() {
       "$(invoking_home 501 "" /Users/bob)" "/Users/bob"
   _eq "user_homes: HOME hors de la base reste en tete" \
       "$(user_homes "$ub" "/var/root" | head -n 1)" "/var/root"
+  _eq "safe_token: ni chemin ni balise dans le nom de machine" "$(safe_token '../<b>x')" "..__b_x"
+  _eq "private_dir: dossier absent => cree et garde" "$(private_dir "$ub/rapports")" "$ub/rapports"
+  ln -s "$ub/alice" "$ub/lien" 2>/dev/null
+  if [ -L "$ub/lien" ]; then
+    d=$(private_dir "$ub/lien")
+    if [ "$d" != "$ub/lien" ] && [ -d "$d" ]; then echo "  [PASS] private_dir: un lien pose a l'avance est refuse"; rm -rf "$d"
+    else echo "  [FAIL] private_dir: un lien pose a l'avance est refuse"; fails=$((fails+1)); fi
+  fi
   rm -rf "$ub"
 
   echo ""
@@ -214,7 +235,8 @@ fi
 # A PARTIR D'ICI : sondes macOS reelles (necessitent un vrai Mac)
 # =============================================================================
 MAXSEV=0; NACOUNT=0; REPORT=""
-HOSTN=$(hostname 2>/dev/null || echo inconnu)
+umask 077   # rapports et copies d'historique ne sont lisibles que par ce compte
+HOSTN=$(safe_token "$(hostname 2>/dev/null || echo inconnu)")
 WHO=$(id -un 2>/dev/null || echo inconnu)
 IS_ROOT=0; [ "$(id -u 2>/dev/null)" = "0" ] && IS_ROOT=1
 
@@ -415,11 +437,12 @@ $(sqlite3 "$SAFARI" "select url from history_items" 2>/dev/null | grep -iE "$SIG
                 "$h/Library/Application Support/BraveSoftware/Brave-Browser/Default/History" \
                 "$h/Library/Application Support/Microsoft Edge/Default/History"; do
         [ -r "$ch" ] || continue
-        if cp "$ch" "/tmp/wzc_hist_$$" 2>/dev/null; then
+        hist=$(mktemp) || continue
+        if cp "$ch" "$hist" 2>/dev/null; then
           BR="$BR
-$(sqlite3 "/tmp/wzc_hist_$$" "select url from urls" 2>/dev/null | grep -iE "$SIG_CHEATDOM")"
-          rm -f "/tmp/wzc_hist_$$" 2>/dev/null
+$(sqlite3 "$hist" "select url from urls" 2>/dev/null | grep -iE "$SIG_CHEATDOM")"
         fi
+        rm -f "$hist" 2>/dev/null
       done
     done <<EOF_HOMES
 $HOMES
@@ -491,8 +514,7 @@ rep_add "  est indisponible. Un refus de FDA est lui-meme un signal pour le resp
 # Le resultat se lit dans la fenetre ; le rapport est une trace technique, jamais sur le Bureau du
 # joueur (meme decision que DexCheck Windows).
 if [ -z "$OUTDIR" ]; then
-  OUTDIR="${TMPDIR:-/tmp}/DexCheck"
-  mkdir -p "$OUTDIR" 2>/dev/null || OUTDIR="${TMPDIR:-/tmp}"
+  OUTDIR=$(private_dir "${TMPDIR:-/tmp}/DexCheck")
 fi
 STAMP=$(date +%Y%m%d-%H%M%S 2>/dev/null)
 BASE="DexCheck-Mac_${HOSTN}_${STAMP}"

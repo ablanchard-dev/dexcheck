@@ -24,12 +24,16 @@ if not exist "%~dp0DexCheck.ps1" (
     exit /b 1
 )
 
+rem Chemin complet : cmd cherche d'abord dans le dossier courant, un powershell.bat pose a
+rem cote du lanceur prendrait sinon les droits admin.
+set "PS51=%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe"
+
 net session >nul 2>&1
 if %errorlevel% neq 0 (
     rem  Le chemin passe par une variable : une apostrophe dans le dossier (O'Brien)
     rem  casserait la commande si on le collait dans le texte.
     set "DEXCHECK_BAT=%~f0"
-    powershell -NoProfile -Command "Start-Process -FilePath $env:DEXCHECK_BAT -Verb RunAs" 2>nul
+    "%PS51%" -NoProfile -Command "Start-Process -FilePath $env:DEXCHECK_BAT -Verb RunAs" 2>nul
     rem  "if errorlevel 1" et PAS "if %%errorlevel%% neq 0" : dans un bloc entre
     rem  parentheses, %%errorlevel%% est developpe au PARSING, donc il vaudrait
     rem  encore le code de "net session". "if errorlevel 1" lit la valeur VIVE.
@@ -62,7 +66,7 @@ echo   Ne ferme pas la fenetre avant la fin.
 echo.
 
 rem Un seul mode : le check complet. Aucune question.
-powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0DexCheck.ps1" -NoElevate -NoPause -Deep
+"%PS51%" -NoProfile -ExecutionPolicy Bypass -File "%~dp0DexCheck.ps1" -NoElevate -NoPause -Deep
 
 echo.
 pause

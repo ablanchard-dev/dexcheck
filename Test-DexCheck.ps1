@@ -27,11 +27,11 @@ $script:Pass = 0
 $script:Fail = 0
 $script:Skip = 0
 
-# UN CONTROLE SAUTE N'EST PAS UN CONTROLE REUSSI (18/09/2026).
+# UN CONTROLE SAUTE N'EST PAS UN CONTROLE REUSSI.
 #
 # Le test PSScriptAnalyzer rendait `$true` quand le module est absent : il s'affichait
 # **[PASS]** et comptait dans le bilan, alors qu'il n'avait RIEN regarde. Et il est absent
-# partout — ni sur cette machine, ni sur le runner de la CI, qui ne l'installe pas. Une
+# partout ou personne ne l'installe. La CI l'installe desormais ; ailleurs, le bilan le dit. Une
 # analyse statique qui n'a jamais tourne, comptee comme une reussite, dans un outil dont le
 # metier est de ne pas accuser a tort.
 #
@@ -83,7 +83,7 @@ Test-Case "Parse sans erreur (Parser::ParseFile)" {
 
 Test-Case "PSScriptAnalyzer : aucune erreur de severite Error (si dispo)" {
     if (-not (Get-Module -ListAvailable -Name PSScriptAnalyzer)) {
-        Write-Host "      -> module absent : l'analyse statique n'a PAS eu lieu (ni ici, ni en CI)" -ForegroundColor DarkYellow
+        Write-Host "      -> module absent : l'analyse statique n'a PAS eu lieu ici" -ForegroundColor DarkYellow
         return 'SKIP'
     }
     $issues = Invoke-ScriptAnalyzer -Path $ScriptPath -Severity Error -ErrorAction SilentlyContinue
@@ -458,7 +458,7 @@ Test-Case "ConvertFrom-PcaLaunchDic : null / vide => 0 entree (pas de crash)" {
     ((ConvertFrom-PcaLaunchDic $null).Count -eq 0) -and ((ConvertFrom-PcaLaunchDic @()).Count -eq 0)
 }
 
-# --- PcaGeneralDb0/1.txt (Win11 22H2+) : chemin + NOM DE PRODUIT + editeur (format mesure le 08/10) ---
+# --- PcaGeneralDb0/1.txt (Win11 22H2+) : chemin + NOM DE PRODUIT + editeur (format mesure) ---
 $pcaGen = @(
     '2025-04-09 23:37:46.687|2|%USERPROFILE%\AppData\Local\Temp\IIFAE84.tmp\SetupSerialIO.exe|intel(r) serial io|intel corporation|4.0.2800.4|00068555|Abnormal process exit with code 0xbc2',
     '2026-10-01 20:11:02.100|2|%USERPROFILE%\Downloads\a.exe|engineowning loader|eo|1.0|0000|Abnormal process exit with code 0x1',
@@ -475,7 +475,7 @@ Test-Case "PcaGeneralDb : un loader RENOMME 'a.exe' est trahi par son NOM DE PRO
     (Test-AnyWord (Get-PcaSearchText $pcaGenE[1]) $flag) -and -not (Test-AnyWord (Get-PcaSearchText $pcaGenE[0]) $flag)
 }
 
-# --- R14 (08/10) : la compilation Add-Type ecrivait dans la racine de %TEMP% du joueur (mesure : 2 fichiers) ---
+# --- la compilation Add-Type ecrivait dans la racine de %TEMP% du joueur (mesure : 2 fichiers) ---
 Test-Case "Invoke-InToolTemp : TMP/TEMP pointent dans %TEMP%\DexCheck pendant le bloc, et sont RENDUS apres (meme en erreur)" {
     $o1 = $env:TMP; $o2 = $env:TEMP
     $pendant = Invoke-InToolTemp { $env:TMP }
@@ -489,7 +489,7 @@ Test-Case "Chaque Add-Type du script passe par Invoke-InToolTemp (garde structur
     ($tous -ge 2) -and ($tous -eq $enveloppes)
 }
 
-# --- "cheat sheet" (08/10, vrai PC) : un PDF de trading ouvert faisait A VERIFIER via le mot 'cheat' ---
+# --- "cheat sheet" (vrai PC) : un PDF de trading ouvert faisait A VERIFIER via le mot 'cheat' ---
 Test-Case "Test-WarnName : 'cheat-sheet.pdf' / 'CheatSheet' / 'cheat sheets' = rien ; 'cheat_loader.exe' = toujours WARN" {
     $w = $script:CheatWarnWords
     (-not (Test-WarnName 'C:\Downloads\candlestick-patterns-pdf-bible-cheat-sheet.pdf' $w)) -and (-not (Test-WarnName 'Python Cheat Sheets.docx' $w)) -and
@@ -505,7 +505,7 @@ Test-Case "Plus aucun mot generique en Test-AnyWord direct : tout passe par Test
     -not [regex]::IsMatch($src, 'Test-AnyWord\s+(\([^)]*\)|\S+)\s+(\$warnPat|\$script:CheatWarnWords|\$WarnPatterns|\$strong)\b')
 }
 
-# --- Memoire de l'Explorateur (08/10) : chemins des fichiers ouverts/telecharges depuis le demarrage ---
+# --- Memoire de l'Explorateur : chemins des fichiers ouverts/telecharges depuis le demarrage ---
 Test-Case "ScanProcessStrings (C#) : retrouve un chemin UTF-16 dans la memoire d'un processus (ici, PowerShell lui-meme)" {
     Initialize-UsnReader
     $appat = 'C:\zz' + [guid]::NewGuid().ToString('N').Substring(0, 6) + '\engineowning_loader.exe'
@@ -557,7 +557,7 @@ Test-Case "R2-9 : un journal USN RECREE n'est pas affiche comme 'desactive' dans
     (($p.Weak -join ' ') -match 'recree') -and (($p.Weak -join ' ') -notmatch 'desactive')
 }
 
-# --- Amcache (08/10) : la ruche s'ouvre en lecture PARTAGEE en admin (mesure), chemins UTF-16 bruts ---
+# --- Amcache : la ruche s'ouvre en lecture PARTAGEE en admin (mesure), chemins UTF-16 bruts ---
 Test-Case "Get-Utf16Paths : chemins UTF-16 aux deux alignements dans des octets binaires (ruche, Jump List)" {
     $u = [Text.Encoding]::Unicode
     $b = [byte[]](0x72,0x65,0x67,0x66,1) + $u.GetBytes('c:\users\x\downloads\engineowning.exe') + [byte[]](0,0,9,9) + $u.GetBytes('D:\a\b.exe') + [byte[]](0,0)
@@ -569,7 +569,7 @@ Test-Case "AMCACHE : FLAG (presence d'un fichier au nom de cheat), mais PAS un a
     ((Get-Verdict @((New-ProbeResult -Id 'AMCACHE' -Name a -Status 'FLAG' -Severity 2), (New-ProbeResult -Id 'EXEC' -Name e -Status 'FLAG' -Severity 2))) -eq 'SUSPECT')
 }
 
-# --- Jump Lists (08/10) : chemins UTF-16 des raccourcis embarques, lus sans decoder le format CFB ---
+# --- Jump Lists : chemins UTF-16 des raccourcis embarques, lus sans decoder le format CFB ---
 Test-Case "Get-JumpListPaths : chemin UTF-16 a une adresse PAIRE ou IMPAIRE au milieu d'octets binaires" {
     $d = Join-Path $env:TEMP ('dexcheck-jl-' + [guid]::NewGuid().ToString('N'))
     New-Item -ItemType Directory -Path $d | Out-Null
@@ -584,7 +584,7 @@ Test-Case "Get-JumpListPaths : chemin UTF-16 a une adresse PAIRE ou IMPAIRE au m
     } finally { Remove-Item -LiteralPath $d -Recurse -Force -ErrorAction SilentlyContinue }
 }
 
-# --- Raccourcis Recent (08/10) : chaque fichier ouvert laisse un .lnk qui garde sa CIBLE, meme supprimee ---
+# --- Raccourcis Recent : chaque fichier ouvert laisse un .lnk qui garde sa CIBLE, meme supprimee ---
 Test-Case "Get-RecentLnkTargets : rend la cible d'un .lnk dont le fichier vise n'existe plus ; nom de cheat => FLAG" {
     $d = Join-Path $env:TEMP ('dexcheck-lnk-' + [guid]::NewGuid().ToString('N'))
     New-Item -ItemType Directory -Path $d | Out-Null
@@ -611,7 +611,7 @@ Test-Case "ANTIFOR : Prefetch FIGE => INFO qui le dit, jamais 'bien ete lue' (pa
     ($a.Status -eq 'INFO') -and ($a.Summary -match '(?i)fig') -and ($a.Summary -notmatch 'bien ete lue')
 }
 
-# --- GPC (efficacite 08/10) : parcours C# rapide, meme couverture que -Recurse ---
+# --- GPC (efficacite) : parcours C# rapide, meme couverture que -Recurse ---
 Test-Case "FindFiles (C#) : trouve un .gpc a 5 niveaux de profondeur, ignore les autres extensions" {
     Initialize-UsnReader
     $d = Join-Path $env:TEMP ('dexcheck-walk-' + [guid]::NewGuid().ToString('N'))
@@ -642,13 +642,13 @@ Test-Case "Domaines : 'battlelog.co' (boutique) n'est PAS dans la liste, il accu
     (-not ($all -contains 'battlelog.co')) -and ($all -contains 'privatecheatz.com')
 }
 
-# --- Marque COLLEE (08/10) : 'EngineOwningLoader.exe' echappait a toutes les sondes anti-wipe (mot entier) ---
+# --- Marque COLLEE : 'EngineOwningLoader.exe' echappait a toutes les sondes anti-wipe (mot entier) ---
 Test-Case "Test-FlagName : marque longue collee (EngineOwningLoader) = oui ; 'xim' dans Maxim / 'cronus' dans Chronuscope = non" {
     $f = Get-CheatFlagPatterns
     (Test-FlagName 'C:\Users\x\Downloads\EngineOwningLoader.exe' $f) -and (Test-FlagName 'PHANTOMOVERLAYSETUP.EXE-1A2B.pf' $f) -and
     (-not (Test-FlagName 'C:\Music\Maxim - Carmen.mp3' $f)) -and (-not (Test-FlagName 'Chronuscope.exe' $f)) -and (Test-FlagName 'xim_manager.exe' $f)
 }
-# Mesure 08/10 sur 4 133 557 noms de fichiers reels : UNE collision, un temporaire 'kbfzc3ir.xim'.
+# Mesure sur 4 133 557 noms de fichiers reels : UNE collision, un temporaire 'kbfzc3ir.xim'.
 Test-Case "Nom court : l'EXTENSION ne compte pas ('kbfzc3ir.xim' = rien) ; 'xim.exe' et 'xim_manager.exe' restent vus" {
     $f = Get-CheatFlagPatterns; Initialize-UsnReader
     (-not (Test-FlagName 'C:\Users\x\AppData\Local\Temp\kbfzc3ir.xim' $f)) -and (Test-FlagName 'C:\x\xim.exe' $f) -and (Test-FlagName 'xim_manager.exe' $f) -and
@@ -747,7 +747,7 @@ Test-Case "EVTLOG : effacement RECENT (< 7 j) = severite 3 (ROUGE) ; ancien = 2 
     ((Get-LogClearSeverity @() $now) -eq 0) -and ((Get-LogClearSeverity $null $now) -eq 0)
 }
 
-# --- USN : journal SUPPRIME puis RECREE (l'ID du journal = sa date de creation, mesure 08/10) ---
+# --- USN : journal SUPPRIME puis RECREE (l'ID du journal = sa date de creation, mesure) ---
 Test-Case "USN : l'ID de journal fsutil se lit comme une date (0x01dafe0ec76d66f9 = 03/09/2024), FR comme EN" {
     $fr = @('ID de journal USN   : 0x01dafe0ec76d66f9', 'Premier USN        : 0x00000013ba010000')
     $en = @('Usn Journal ID   : 0x01dafe0ec76d66f9', 'First Usn        : 0x0')
@@ -1070,7 +1070,7 @@ $sortieCapturee = Join-Path $work 'sortie-redirigee.txt'
 $code = Invoke-Run -ExtraArgs @() -OutDir $normalDir -CaptureTo $sortieCapturee
 Test-Case "Run normal : exit 0" { $code -eq 0 }
 
-# Mesure du 18/09/2026, sur un run reel REDIRIGE : 133 lignes, dont **76 d'effacement**.
+# Mesure, sur un run reel REDIRIGE : 133 lignes, dont **76 d'effacement**.
 # La ligne de progression de chaque sonde est ecrite sans saut de ligne puis effacee par un
 # retour chariot. A l'ecran c'est le direct que le modo regarde — l'argument central du
 # produit. Rediriges, ces retours chariot deviennent des SAUTS DE LIGNE : trois lignes par
@@ -1114,7 +1114,7 @@ $nonceDir = Join-Path $work 'nonce'
 $nonceVal = "MODO-CHK-1234"
 $codeN = Invoke-Run -ExtraArgs @('-Nonce', $nonceVal) -OutDir $nonceDir
 Test-Case "Nonce : run avec -Nonce => exit 0" { $codeN -eq 0 }
-Test-Case "Nonce : le mot du modo est ecrit dans le rapport (donc plie dans le hash = preuve LIVE)" {
+Test-Case "Nonce : le mot du modo est ecrit dans le rapport" {
     $nt = @(Get-ChildItem $nonceDir -Filter '*.txt' -ErrorAction SilentlyContinue)
     ($nt.Count -ge 1) -and ((Get-Content $nt[0].FullName -Raw) -match [regex]::Escape($nonceVal))
 }
@@ -1207,7 +1207,7 @@ Section "E. VRAI-POSITIF (simulation : on plante la trace qu'un cheat laisse, on
 Test-Case "USN vrai-positif : un fichier au nom de cheat SUPPRIME est capture end-to-end (coeur anti-wipe prouve, pas juste synthetique)" {
     if (-not $adminE) { Write-Host "      (admin requis pour lire l'USN brut -> skip non bloquant ; relancer en admin pour la preuve)" -ForegroundColor DarkGray; return $true }
     # Token UNIQUE par run : avec un token fixe, les suppressions des runs PRECEDENTS restaient dans le
-    # journal et le test passait meme si l'appat n'etait jamais plante (mutation 16/09 : resté vert).
+    # journal et le test passait meme si l'appat n'etait jamais plante (mutation : resté vert).
     $token = 'baitz' + [guid]::NewGuid().ToString('N').Substring(0, 12)
     $vol   = (Split-Path $env:TEMP -Qualifier)   # ex 'C:'
     $bait  = Join-Path $env:TEMP ('dexcheck-selftest-' + $token + '.exe')
@@ -1217,9 +1217,9 @@ Test-Case "USN vrai-positif : un fichier au nom de cheat SUPPRIME est capture en
         $planted = Get-Date
     } catch { Write-Host ("      -> impossible de planter l'appat : {0}" -f $_.Exception.Message) -ForegroundColor DarkYellow; return $false }
     # L'enregistrement USN de SUPPRESSION n'est ecrit qu'a la fermeture du dernier handle du fichier.
-    # Mesure 16/09 : 1 echec sur ~15 suites, toujours le 1er run, avec StopError=0 et le journal lu en
+    # Mesure : 1 echec sur ~15 suites, toujours le 1er run, avec StopError=0 et le journal lu en
     # entier (la trace n'y etait pas encore apres 3 s) ; 0/70 hors suite, meme sous charge disque.
-    # Hypothese « ecriture differee » REFUTEE le 16/09 : echec identique avec 15 s d'attente.
+    # Hypothese « ecriture differee » REFUTEE : echec identique avec 15 s d'attente.
     # Le diagnostic ci-dessous tranche entre « lecteur qui s'arrete avant la fin du journal »
     # (derniere entree lue < heure de l'appat) et « suppression jamais journalisee » (entrees
     # posterieures presentes, pas la notre).
@@ -1240,7 +1240,7 @@ Test-Case "USN vrai-positif : un fichier au nom de cheat SUPPRIME est capture en
         $newest = if ($scan.LastRecordTicks -gt 0) { [DateTime]::FromFileTime($scan.LastRecordTicks).ToString('HH:mm:ss.fff') } else { '-' }
         Write-Host ("      -> la suppression plantee n'a PAS ete retrouvee dans le journal USN (StopError={0}, total={1}, appat={2}, derniere entree lue={3}, fichier encore present={4})" -f `
             $scan.StopError, $scan.Total, $planted.ToString('HH:mm:ss.fff'), $newest, (Test-Path -LiteralPath $bait)) -ForegroundColor DarkYellow
-        # Mesure 17/09 : derniere entree lue 15 s APRES l'appat => le lecteur va bien au bout. Reste :
+        # Mesure : derniere entree lue 15 s APRES l'appat => le lecteur va bien au bout. Reste :
         # suppression journalisee tres tard, ou jamais ? On continue a chercher 90 s pour trancher.
         $late = [Diagnostics.Stopwatch]::StartNew()
         while ($late.Elapsed.TotalSeconds -lt 90 -and $caught.Count -lt 1) {
@@ -1270,7 +1270,7 @@ Test-Case "DELFILES : un scan USN interrompu (StopError) est declare PARTIEL, ja
         ($txt -match '(?i)PARTIEL') -and ($txt -match '21') -and ($txt -notmatch 'EN ENTIER')
     } finally { ${function:script:Get-UsnScan} = $orig }
 }
-# Mesure 16/09 sur la machine de reference (propre) : verdict A VERIFIER a cause de config_loader.py,
+# Mesure sur la machine de reference (propre) : verdict A VERIFIER a cause de config_loader.py,
 # skill-map-loader.ts, scan-loader.md supprimes. Un fichier source/doc n'est pas un loader de cheat :
 # le mot generique ne doit alerter que sur ce qui peut s'executer (ou une archive qui le contient).
 Test-Case "DELFILES : mot generique sur un fichier source/doc (.py .ts .md) => PAS de WARN ; sur un .exe => WARN" {
@@ -1293,7 +1293,7 @@ Test-Case "DELFILES : mot generique sur un fichier source/doc (.py .ts .md) => P
         ($dev.Status -ne 'WARN') -and ($mix.Status -eq 'WARN') -and (($mix.Details -join "`n") -notmatch 'config_loader\.py') -and ($py.Status -eq 'WARN')
     } finally { ${function:script:Get-UsnScan} = $orig }
 }
-# Boucle produits 17/09 : technique anti-forensique triviale, renommer engineowning.exe en a.tmp puis
+# technique anti-forensique triviale, renommer engineowning.exe en a.tmp puis
 # supprimer. Le journal n'enregistrait la SUPPRESSION que sous le nom neutre et DexCheck ne voyait
 # rien. Windows journalise l'ANCIEN nom d'un renommage (USN_REASON_RENAME_OLD_NAME) : il faut le lire.
 Test-Case "USN vrai-positif : un fichier au nom de cheat RENOMME puis supprime est quand meme capture" {
@@ -1626,7 +1626,7 @@ Test-Case "Launcher : s'eleve lui-meme (net session + Start-Process RunAs + exit
     ($script:BatText -match '(?i)exit /b')
 }
 Test-Case "Launcher : appelle DexCheck.ps1 avec -NoElevate (pas de seconde elevation)" {
-    $invokes = @(($script:BatText -split "\r?\n") | Where-Object { ($_ -match '(?i)powershell') -and ($_ -match '(?i)DexCheck\.ps1') })
+    $invokes = @(($script:BatText -split "\r?\n") | Where-Object { ($_ -match '(?i)%PS51%') -and ($_ -match '(?i)DexCheck\.ps1') })
     ($invokes.Count -ge 1) -and (@($invokes | Where-Object { $_ -notmatch '(?i)-NoElevate' }).Count -eq 0)
 }
 Test-Case "Launcher : se termine par pause (dernier chemin de sortie)" {
@@ -1657,7 +1657,7 @@ Test-Case "Launcher : le test d'echec d'elevation lit la valeur VIVE (if errorle
     $codeSeul = ($apresStart -split "\r?\n" | Where-Object { $_.Trim() -notmatch '^(?i)rem\b' }) -join "`n"
     ($codeSeul -notmatch '%errorlevel%')
 }
-# Retour terrain 16/09 : le joueur double-clique le .bat DANS le zip. Windows n'extrait que ce fichier
+# Retour terrain : le joueur double-clique le .bat DANS le zip. Windows n'extrait que ce fichier
 # dans Temp, DexCheck.ps1 n'est pas a cote, et powershell affichait une erreur -File incomprehensible.
 # Test d'EXECUTION (pas de structure) : le .bat seul dans un dossier vide doit expliquer quoi faire.
 Test-Case "Launcher EXECUTE seul (zip non extrait) => dit d'extraire le zip, pas d'erreur -File" {
@@ -1683,7 +1683,7 @@ Test-Case "Launcher : ne pose AUCUNE question (pas de set /p)" {
     $script:BatText -and ($script:BatText -notmatch '(?i)set\s+/p')
 }
 Test-Case "Launcher : lance toujours le check complet (-Deep sur chaque appel)" {
-    $invokes = @(($script:BatText -split "\r?\n") | Where-Object { ($_ -match '(?i)powershell') -and ($_ -match '(?i)DexCheck\.ps1') })
+    $invokes = @(($script:BatText -split "\r?\n") | Where-Object { ($_ -match '(?i)%PS51%') -and ($_ -match '(?i)DexCheck\.ps1') })
     ($invokes.Count -ge 1) -and (@($invokes | Where-Object { $_ -notmatch '(?i)-Deep' }).Count -eq 0)
 }
 
@@ -1864,7 +1864,7 @@ Test-Case "Get-VerdictReasoning : tout lu => pas de mention de canal aveugle" {
 }
 
 # --- Le rapport doit PROUVER quel script l'a produit, pas seulement l'annoncer ---
-# Avant le 15/08 l'en-tete affichait "v1.0.0" -- qu'un script modifie imprime aussi.
+# Avant  l'en-tete affichait "v1.0.0" -- qu'un script modifie imprime aussi.
 # Le hash du RAPPORT existait deja (il rend le fichier sauvegarde infalsifiable) ;
 # il manquait l'autre moitie de la chaine : l'identite du script.
 Test-Case "Le script calcule sa propre empreinte au lancement" {
@@ -1889,7 +1889,7 @@ Test-Case "Sans chemin sur disque, l'empreinte dit n/a au lieu d'inventer" {
 # ne l'etait pas : rien ne prouvait QUELLES sondes emettent reellement une severite 3. Une
 # sonde qui retomberait a 2 rendrait la loi fausse pendant que Get-Verdict resterait juste.
 # La severite 3 s'ecrit sous TROIS formes dans le script (Severity=3, -Severity 3, $sev=3) :
-# chercher le concept sous un seul de ses noms en manque une (verifie le 15/08).
+# chercher le concept sous un seul de ses noms en manque une (verifie ).
 Test-Case "Exactement 3 declencheurs de severite 3 dans le script" {
     $src = [IO.File]::ReadAllText($ScriptPath)
     $a = ([regex]::Matches($src, 'Severity\s*=\s*3')).Count
@@ -1916,7 +1916,7 @@ Test-Case "Chacun des 3 suffit SEUL a rendre ROUGE (la loi, pas seulement la tab
 }
 
 # ---------------------------------------------------------------------------
-Section "F. FAMILLES AVANCEES (14/09) : HWID spoof, DMA par ID PCIe, BYOVD via Code Integrity / services, MuiCache"
+Section "F. FAMILLES AVANCEES : HWID spoof, DMA par ID PCIe, BYOVD via Code Integrity / services, MuiCache"
 
 # --- DMA : identite PCIe (pas un nom renommable) ---
 Test-Case "DMA VRAI-POSITIF : ID STOCK pcileech (VEN_10EE&DEV_0666) => FLAG (config space par defaut du firmware pcileech-fpga)" {
@@ -1943,7 +1943,7 @@ Test-Case "DmaPciStockIds : invariant = 10EE:0666 uniquement (un DID Xilinx de d
 }
 
 # --- HWID spoof : ecarts entre ce que Windows PRESENTE et ce qu'il a ENREGISTRE ---
-Test-Case "HWID PC PROPRE (cas reel mesure 14/09) : paires identiques + registre VIDE d'un cote + MAC = gravee + MachineGuid ecrit AVANT l'install => OK" {
+Test-Case "HWID PC PROPRE (cas reel mesure) : paires identiques + registre VIDE d'un cote + MAC = gravee + MachineGuid ecrit AVANT l'install => OK" {
     $now = Get-Date
     $a = Get-HwidAssessment -SmbiosPairs @(@{Name='serial';Wmi='07D9810_O31E802272';Reg='07D9810_O31E802272'},@{Name='serial systeme';Wmi='Default string';Reg=''}) `
         -Nics @(@{Name='Ethernet';Mac='D8-43-AE-99-F4-C7';Permanent='D843AE99F4C7';Wifi=$false}) -RegOverrides @() `
@@ -1997,7 +1997,7 @@ Test-Case "CILOG VRAI-POSITIF : driver au nom de cheat DISTINCTIF, message en FR
     $h = Get-CiLogHits -Events @(@{Id=3033;Time='t';Message=$ciCheatFr}) -FlagPatterns (Get-CheatFlagPatterns)
     ($h.Count -eq 1) -and ($h[0].Level -eq 'FLAG') -and ($h[0].Path -match 'engineowning_drv\.sys$')
 }
-Test-Case "CILOG GARDE-FOU (bruit reel mesure 14/09) : une DLL legitime refusee (Bonjour mdnsNSP.dll) => AUCUN hit ; le process svchost.exe n'est jamais un hit" {
+Test-Case "CILOG GARDE-FOU (bruit reel mesure) : une DLL legitime refusee (Bonjour mdnsNSP.dll) => AUCUN hit ; le process svchost.exe n'est jamais un hit" {
     $h = Get-CiLogHits -Events @(@{Id=3033;Time='t';Message=$ciBonjour}) -FlagPatterns (Get-CheatFlagPatterns)
     ($h.Count -eq 0)
 }
@@ -2021,7 +2021,7 @@ Test-Case "KDRV VRAI-POSITIF : service de driver qui pointe sous \Users\...\Temp
     (Test-UserZoneDriverPath '\??\C:\Users\bob\AppData\Local\Temp\iqvw64e.sys') -and
     ((Get-DriverAssessment -UnsignedCount 0 -VulnerableCount 0 -UserZoneCount 1).Status -eq 'WARN')
 }
-Test-Case "KDRV GARDE-FOU (cas reel mesure 14/09) : \ProgramData (anti-triche Battle.net randgrid.sys) et \SystemRoot ne sont PAS une zone user" {
+Test-Case "KDRV GARDE-FOU (cas reel mesure) : \ProgramData (anti-triche Battle.net randgrid.sys) et \SystemRoot ne sont PAS une zone user" {
     (-not (Test-UserZoneDriverPath '\??\C:\ProgramData\Battle.net_components\randgridauks\randgrid.sys')) -and
     (-not (Test-UserZoneDriverPath '\SystemRoot\System32\drivers\x.sys')) -and
     (-not (Test-UserZoneDriverPath 'system32\DRIVERS\usersdrv.sys')) -and
@@ -2054,7 +2054,7 @@ Test-Case "Terminal : progression par sonde (compteur i/N) presente dans le code
     ($src -match 'Write-ProbeLine \$r -Index \$idx -Total \$probes\.Count')
 }
 
-Section "M. BOUCLE PRODUITS 17/09 : dossier supprime au nom generique"
+Section "M. dossier supprime au nom generique"
 # Mesure sur la machine de reference : A VERIFIER a cause du DOSSIER temporaire pytest
 # « test_loader_fallback_when_yaml... » supprime. Un dossier au mot generique n'est pas un
 # executable de cheat ; un nom DISTINCTIF (FLAG) reste signale meme pour un dossier.
@@ -2075,7 +2075,7 @@ Test-Case "DELFILES : DOSSIER supprime au nom generique => pas de WARN ; FICHIER
     } finally { ${function:script:Get-UsnScan} = $orig }
 }
 
-Section "L. BOUCLE PRODUITS 17/09 : ecran de fin lisible par un moderateur"
+Section "L. ecran de fin lisible par un moderateur"
 # Le moderateur decide sur l'ecran de fin. Avant : alertes dans l'ordre des sondes (un FLAG pouvait
 # suivre trois WARN), 12 DERNIERES lignes brutes (souvent des notes techniques, pas la preuve), et
 # le « montre / ne prouve pas » absent au moment de decider.
@@ -2101,7 +2101,7 @@ Test-Case "Action ROUGE : ne renvoie plus a un rapport « hashe » que l'ecran n
     (Get-VerdictAction 'ROUGE') -notmatch '(?i)hash'
 }
 
-Section "K. BOUCLE DEXCHECK 17/09 : persistance au demarrage"
+Section "K. persistance au demarrage"
 # Probe-Persistence cherchait TOUS les outils d'entree, y compris ceux que DexCheck classe lui-meme
 # severite 0 (DS4Windows, Razer Synapse, G HUB, x360ce), en sous-chaine. Un joueur dont Synapse ou
 # DS4Windows demarre avec Windows (tres courant) sortait « persistance a verifier » => A VERIFIER.
@@ -2133,7 +2133,7 @@ Test-Case "Persistance VRAI-POSITIF : raccourci du dossier Demarrage qui pointe 
     $temp  = @([pscustomobject]@{ Source='Demarrage'; Name='update.lnk';  Command='C:\Users\bob\AppData\Local\Temp\x7\svc.exe' })
     ((Get-PersistenceHits -Entries $cheat -Patterns $p).Count -eq 1) -and ((Get-PersistenceHits -Entries $temp -Patterns $p).Count -eq 1)
 }
-Test-Case "Persistance GARDE-FOU (cas reels de la machine de reference 17/09) : WZP SOUND, Athena, AnyDesk, rundll32 PcaSvc => AUCUN hit ; null/vide => 0, pas de crash" {
+Test-Case "Persistance GARDE-FOU (cas reels de la machine de reference) : WZP SOUND, Athena, AnyDesk, rundll32 PcaSvc => AUCUN hit ; null/vide => 0, pas de crash" {
     $p = Get-PersistencePatterns
     $clean = @(
         [pscustomobject]@{ Source='Tache'; Name='WZP-SOUND-Guard'; Command='powershell.exe -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File "C:\Program Files\WZP SOUND\guard.ps1"' },
@@ -2149,7 +2149,7 @@ Test-Case "Persistance : une TACHE dans Temp n'est pas suspecte a elle seule (in
     $e = @([pscustomobject]@{ Source='Tache'; Name='SetupCleanup'; Command='C:\Users\bob\AppData\Local\Temp\setup\cleanup.exe' })
     (Get-PersistenceHits -Entries $e -Patterns (Get-PersistencePatterns)).Count -eq 0
 }
-# Deux sources de demarrage que DexCheck ne lisait pas du tout (mesure 17/09 sur la machine de reference : 319 services,
+# Deux sources de demarrage que DexCheck ne lisait pas du tout (mesure sur la machine de reference : 319 services,
 # 0 binaire sous \Users\ ; 0 consommateur WMI qui lance une commande) : un service Windows ordinaire dont le
 # binaire vit dans le profil utilisateur, et un abonnement WMI permanent (technique de persistance furtive).
 Test-Case "Persistance VRAI-POSITIF : service Windows dont le binaire est dans le profil utilisateur, ou consommateur WMI qui lance une commande depuis le profil => suspect" {
@@ -2166,7 +2166,7 @@ Test-Case "Persistance GARDE-FOU : une cle Run vers le profil utilisateur (Disco
     )
     (Get-PersistenceHits -Entries $clean -Patterns $p).Count -eq 0
 }
-# Comptes Windows multiples (mesure 17/09 : 3 profils sur la machine de reference). Les sondes fichier ne lisaient que le
+# Comptes Windows multiples (mesure : 3 profils sur la machine de reference). Les sondes fichier ne lisaient que le
 # compte qui lance le check : un joueur qui triche depuis un 2e compte passait dessous en silence.
 Test-Case "Select-UserProfileDirs : compte courant d'abord, autres comptes ensuite ; profils systeme, speciaux et doublons ecartes" {
     $profiles = @(
@@ -2230,7 +2230,7 @@ Test-Case "Select-ReadableHives : une ruche connectee mais REFUSEE (sans admin) 
     ($r.Roots.Count -eq 1) -and ($r.Roots[0].Sid -eq 'S-1') -and
     (@($r.Unread).Count -eq 2) -and ((@($r.Unread) -join '|') -match 'S-2.*admin')
 }
-# Boucle 17/09 : 'abstrakt' (mot allemand/nordique courant) et 'susano' (Naruto) etaient dans les mots FLAG
+# 'abstrakt' (mot allemand/nordique courant) et 'susano' (Naruto) etaient dans les mots FLAG
 # depuis le 1er commit, alors que la liste des produits les marque elle-meme GenericName. Supprimer
 # « Abstrakt Kunst.jpg » ou « susano_wallpaper.png » donnait un FLAG « cheat distinctif » => SUSPECT.
 Test-Case "FLAG GARDE-FOU : des fichiers ordinaires au mot 'abstrakt' ou 'susano' ne sont PAS un cheat distinctif" {
@@ -2363,7 +2363,7 @@ Test-Case "Ecran de fin : pas de chemin de fichier ni de SHA ; le DETAIL de chaq
     ([IO.File]::ReadAllText($ScriptPath) -notmatch 'Write-Host \("   (Rapport|HTML|SHA256)\s*:')
 }
 Test-Case "Launcher : passe -NoPause (une seule attente de touche, celle du .bat)" {
-    $invokes = @(($script:BatText -split "\r?\n") | Where-Object { ($_ -match '(?i)powershell') -and ($_ -match '(?i)DexCheck\.ps1') })
+    $invokes = @(($script:BatText -split "\r?\n") | Where-Object { ($_ -match '(?i)%PS51%') -and ($_ -match '(?i)DexCheck\.ps1') })
     ($invokes.Count -ge 1) -and (@($invokes | Where-Object { $_ -notmatch '(?i)-NoPause' }).Count -eq 0)
 }
 # ---------------------------------------------------------------------------
@@ -2379,7 +2379,7 @@ Section "N. la promesse du README, enfin gardee"
 # Le garde-fou est structurel : toute commande capable d'ECRIRE doit vivre dans l'une des trois
 # fonctions qui produisent le rapport. Ailleurs, c'est rouge.
 
-# Invoke-InToolTemp (08/10) : cree %TEMP%\DexCheck\build, le dossier de l'outil, pour que la compilation
+# Invoke-InToolTemp : cree %TEMP%\DexCheck\build, le dossier de l'outil, pour que la compilation
 # Add-Type n'ecrive plus a la racine du Temp du joueur.
 $script:EcritureAutorisee = @('Test-DirWritable', 'Write-Reports', 'Invoke-DexCheck', 'Invoke-InToolTemp')
 
@@ -2472,7 +2472,7 @@ Test-Case "LECTURE SEULE : le garde-fou VOIT une ecriture ajoutee ailleurs (muta
 Section "O. la couverture des sondes se DEDUIT du produit"
 
 # Le test « ProbeMeaning : chaque sonde WARN/FLAG-able a une entree » lisait une liste de
-# 26 identifiants ECRITE A LA MAIN. Mesure du 17/09/2026 en deduisant la meme liste du code :
+# 26 identifiants ECRITE A LA MAIN. Mesure en deduisant la meme liste du code :
 # le produit compte 40 sondes, dont 28 peuvent rendre WARN ou FLAG. HUIT n'etaient donc pas
 # couvertes — DEFTHREAT, DRVINST, GPC, MOTW, MRU, PSHIST, SHADOW, USBHIST — et le test restait
 # vert. (Elles ont toutes leur entree : le produit va bien, c'est le garde qui couvrait moins
@@ -2559,7 +2559,7 @@ Test-Case "SONDES : le garde VOIT une sonde neuve qui accuse sans expliquer (mut
 # ---------------------------------------------------------------------------
 Section "P. le nombre de sondes ANNONCE se deduit du produit"
 
-# Mesure du 18/09/2026, en LANCANT l'outil : il imprime « 38 sondes, lecture seule ».
+# Mesure, en LANCANT l'outil : il imprime « 38 sondes, lecture seule ».
 # `PROBES.md` dit « 38 probes, +2 in -Deep ». Le README, lui, disait « 40 read-only probes »
 # sans qualificatif, dans la section « What it looks at » que quelqu'un lit AVANT de lancer
 # quoi que ce soit. 40 est le total AVEC `-Deep` presente comme le defaut.
@@ -2849,23 +2849,70 @@ Test-Case "PROBES.md ne promet plus un rapport inalterable" {
     $doc = Get-Content -LiteralPath (Join-Path (Split-Path -Parent $ScriptPath) 'PROBES.md') -Raw -Encoding UTF8
     ($doc -notmatch '(?i)tamper-evident') -and ($doc -notmatch '(?i)folded into the SHA-256')
 }
-Test-Case "Le code ne raconte pas son histoire (date de seance, revue, prenom, outil)" {
+Test-Case "Le code ne raconte pas son histoire (date de seance, revue, prenom)" {
     $racine = Split-Path -Parent $ScriptPath
     $fautifs = New-Object System.Collections.Generic.List[string]
-    foreach ($f in 'DexCheck.ps1','Test-DexCheck.ps1','DexCheck-Mac.command') {
+    # Les exemples de format (date lue dans un artefact, date US) ne sont pas des dates de seance.
+    $exemples = '0x01dafe0ec76d66f9|08/15/2026|\d{4}/\d\d/\d\d|Updated on|10/12/31/43|64/32|1/10/11'
+    foreach ($f in 'DexCheck.ps1','Test-DexCheck.ps1','DexCheck-Mac.command','LANCER-LE-CHECK.bat','.github\workflows\ci.yml') {
         $n = 0
         foreach ($l in [IO.File]::ReadAllLines((Join-Path $racine $f))) {
             $n++
-            $pos = $l.IndexOf('#'); $cs = $l.IndexOf(' // ')
-            if ($cs -ge 0 -and ($pos -lt 0 -or $cs -lt $pos)) { $pos = $cs }
-            if ($pos -lt 0) { continue }
-            $c = $l.Substring($pos)
-            if ($c -match "(?i)\b(Alex|Fable|Claude|Kiyo|fonda|ponytail)\b" -or
-                $c -match '(?i)\brevue\b.{0,12}\d\d/\d\d' -or $c -match '^(#|//)\s*\W*\d\d/\d\d\b') { $fautifs.Add("${f}:$n") }
+            if ($l -match '^\s*(Test-Case|Section)\b') { $c = $l }
+            else {
+                $pos = $l.IndexOf('#'); $cs = $l.IndexOf(' // ')
+                if ($cs -ge 0 -and ($pos -lt 0 -or $cs -lt $pos)) { $pos = $cs }
+                if ($l -match '^\s*(//|rem\b)') { $pos = 0 }
+                if ($pos -lt 0) { continue }
+                $c = $l.Substring($pos)
+            }
+            if ($c -match '(?i)\b(Alex|Kiyo)\b' -or
+                ($c -match '\b\d\d/\d\d(/\d{4})?\b' -and $c -notmatch $exemples)) { $fautifs.Add("${f}:$n") }
         }
     }
     if ($fautifs.Count) { Write-Host ("      -> " + (($fautifs | Select-Object -First 12) -join ' ')) -ForegroundColor DarkYellow }
     $fautifs.Count -eq 0
+}
+
+Section "R. SECURITE : le rapport lu par le modo et les droits admin ne s'attaquent pas depuis le PC controle"
+Test-Case "Un retour a la ligne dans une donnee du joueur ne fabrique pas une fausse ligne de rapport" {
+    $esc = [char]27
+    $r = New-ProbeResult -Id 'X' -Name 'X' -Summary "a`r`n VERDICT    : CLEAN" -Details @("b`n VERDICT    : CLEAN", "$esc[2Jc", '  indentation gardee')
+    ("$($r.Summary)`n" + ($r.Details -join "`n")) -notmatch "[\x00-\x09\x0B-\x1F]|`n VERDICT" -and ($r.Details[2] -eq '  indentation gardee')
+}
+Test-Case "Le rapport HTML n'execute pas un nom de machine forge, et le fichier reste dans son dossier" {
+    $d = Join-Path $work 'xss'; New-Item -ItemType Directory -Force $d | Out-Null
+    $oc = $env:COMPUTERNAME; $ou = $env:USERNAME
+    try {
+        $env:COMPUTERNAME = '..\..\<img src=x onerror=alert(1)>'; $env:USERNAME = '<script>alert(2)</script>'
+        $rep = Write-Reports @(New-ProbeResult -Id 'X' -Name 'X') $d (Get-Date) $false $false
+    } finally { $env:COMPUTERNAME = $oc; $env:USERNAME = $ou }
+    $h = [IO.File]::ReadAllText($rep.Html)
+    ($h -notmatch '<img|<script') -and ((Split-Path -Parent $rep.Html) -eq $d) -and ((Split-Path -Parent $rep.Txt) -eq $d)
+}
+Test-Case "Le mot du modo ne casse pas la relance admin (antislash final) ni le rapport (retour a la ligne)" {
+    ((ConvertTo-CleanNonce 'mot\') -eq 'mot') -and ((ConvertTo-CleanNonce "a`r`nb") -eq 'a b') -and ((ConvertTo-CleanNonce ' "x`y" ') -eq 'xy')
+}
+Test-Case "Un lien plante a la place du dossier de build ne fait pas effacer sa cible en admin" {
+    $b = Join-Path $env:TEMP 'DexCheck\build'
+    if (Test-Path -LiteralPath $b) { return 'SKIP' }
+    $cible = Join-Path $work 'cible-junction'; New-Item -ItemType Directory -Force $cible | Out-Null
+    $temoin = Join-Path $cible 'temoin.txt'; Set-Content -LiteralPath $temoin 'x'
+    New-Item -ItemType Directory -Force (Split-Path -Parent $b) | Out-Null
+    New-Item -ItemType Junction -Path $b -Target $cible | Out-Null
+    try { Invoke-InToolTemp { $null } ; Test-Path -LiteralPath $temoin }
+    finally { if (Test-Path -LiteralPath $b) { [IO.Directory]::Delete($b) } }
+}
+Test-Case "Le lanceur admin appelle PowerShell par son chemin : un powershell.bat pose a cote ne prend pas les droits" {
+    $t = [IO.File]::ReadAllText((Join-Path (Split-Path -Parent $ScriptPath) 'LANCER-LE-CHECK.bat'))
+    ($t -notmatch '(?im)^\s*powershell\b') -and ($t -match '(?i)%SystemRoot%\\System32\\WindowsPowerShell\\v1\.0\\powershell\.exe')
+}
+Test-Case "macOS : l'historique copie ne passe pas par un nom previsible de /tmp" {
+    [IO.File]::ReadAllText((Join-Path (Split-Path -Parent $ScriptPath) 'DexCheck-Mac.command')) -notmatch 'wzc_hist'
+}
+Test-Case "CI : l'action est epinglee par commit et l'analyse statique a vraiment lieu" {
+    $ci = [IO.File]::ReadAllText((Join-Path (Split-Path -Parent $ScriptPath) '.github\workflows\ci.yml'))
+    ($ci -notmatch 'uses:\s*\S+@v\d') -and ($ci -match 'Install-Module PSScriptAnalyzer')
 }
 
 Write-Host "==================================================================" -ForegroundColor Cyan

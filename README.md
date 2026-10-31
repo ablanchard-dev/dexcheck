@@ -25,11 +25,11 @@ Guide joueur : `LANCER-LE-CHECK.txt`. Vérification visuelle du setup (DMA, 2e P
 
 ## What the moderator sees
 
-End of a real run on a clean gaming PC (`-Deep`, 08/10/2026), copied as printed:
+End of a real run on a clean gaming PC (`-Deep`), copied as printed:
 
 ```
   ------------------------------------------------------------------
-   BILAN   : 35 OK | 9 INFO | 0 WARN | 0 FLAG | 0 NA   (44 sondes)
+   BILAN   : 33 OK | 11 INFO | 0 WARN | 0 FLAG | 0 NA   (44 sondes)
   ==================================================================
    VERDICT : CLEAN
   ==================================================================
@@ -92,7 +92,7 @@ device. The visual setup check is required, not optional.
 
 ## Tests
 
-`Test-DexCheck.ps1`, run in CI on Windows PowerShell 5.1 (370+ cases): detection
+`Test-DexCheck.ps1`, run in CI on Windows PowerShell 5.1 (400+ cases): detection
 logic, verdict mapping, real runs, and for each advanced probe a planted
 true-positive plus a clean-PC case built from values measured on a real machine.
 The deleted-file detection is proven end to end: the test deletes a uniquely named
@@ -102,6 +102,23 @@ to a neutral name before being deleted.
 ```
 powershell -NoProfile -ExecutionPolicy Bypass -File .\Test-DexCheck.ps1
 ```
+
+## Security
+
+The tool runs as administrator on a machine whose owner may want to fool it, and its report
+is opened by someone else. So:
+
+- No network access, no write outside its report, no `reg load`.
+- Whatever comes from the checked PC (file names, registry values, command lines, machine
+  name) is treated as hostile: control characters are stripped so it cannot forge a report
+  line, and it is escaped in the HTML report.
+- The launcher calls PowerShell by full path. The macOS script uses private temp files and
+  refuses a report folder another account planted in `/tmp`.
+- CI actions are pinned to a commit, and the workflow token is read-only.
+
+**Not defended:** the player controls the machine. A modified script or a tampered system
+can print anything, including the expected fingerprint. That is why the moderator supplies
+the script and watches the run live.
 
 ## Command line
 

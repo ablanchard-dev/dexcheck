@@ -77,7 +77,7 @@ $script:CheatSoftware = @(
     # ne touche QUE l'historique navigateur, jamais un match de nom de fichier. Une visite = WARN
     # a corroborer (visite != achat != usage). Sources : dma-cheats.com, blurred.gg, dma-firmware.com.
     @{ Name='Boutiques DMA/HID'; Patterns=@(); Domains=@('dma-cheats.com','blurred.gg','dma-firmware.com'); GenericName=$true }
-    # Boutiques de cheats BO7 / Warzone vues en recherche le 08/10/2026 : DOMAINE SEUL (visite = WARN).
+    # Boutiques de cheats BO7 / Warzone vues en recherche : DOMAINE SEUL (visite = WARN).
     # 'battlelog.co' ECARTE : sous-chaine de battlelog.com (site officiel Battlefield d'EA).
     @{ Name='Boutiques cheats CoD (2026)'; Patterns=@(); Domains=@('privatecheatz.com','chamscheats.com','ragebyte.xyz','betterplay.me','hdcheat.com','cheatseller.com','cheatparadise.com'); GenericName=$true }
 )
@@ -326,11 +326,11 @@ public static class DexCheckUsnReader {
     // Nom FLAG : marque LONGUE (>= 8) = sous-chaine ('engineowningloader.exe'), courte = mot entier ('xim' != 'maxim').
     // Meme regle que Test-CheatNameMatch cote PowerShell.
     // Parcours recursif RAPIDE (lecture seule) des fichiers d'une extension : les attributs viennent des donnees
-    // d'enumeration (pas de stat par dossier), profondeur bornee (voir MaxWalkDepth). Mesure 08/10 sur un PC de
+    // d'enumeration (pas de stat par dossier), profondeur bornee (voir MaxWalkDepth). Mesure sur un PC de
     // dev (165 000 dossiers dans Temp) : Get-ChildItem -Recurse 43 s, ce parcours 12,6 s, meme couverture.
     // ---- Memoire d'un processus (LECTURE seule : PROCESS_QUERY_INFORMATION | PROCESS_VM_READ) ----
     // L'Explorateur garde dans son tas les chemins des fichiers ouverts, telecharges et lances depuis le demarrage
-    // (pratique des screensharers humains ; mesure 08/10 : 422 Mo en 2,7 s, chemins complets de Telechargements).
+    // (pratique des screensharers humains ; mesure : 422 Mo en 2,7 s, chemins complets de Telechargements).
     [StructLayout(LayoutKind.Sequential)] struct MBI { public IntPtr BaseAddress, AllocationBase; public uint AllocationProtect; public IntPtr RegionSize; public uint State, Protect, Type; }
     [DllImport("kernel32.dll", SetLastError = true)] static extern IntPtr OpenProcess(uint access, bool inherit, int pid);
     [DllImport("kernel32.dll")] static extern IntPtr VirtualQueryEx(IntPtr h, IntPtr addr, out MBI m, IntPtr len);
@@ -370,7 +370,7 @@ public static class DexCheckUsnReader {
         var arr = new string[res.Count]; res.CopyTo(arr); return arr;
     }
     // ---- Service DPS : chaines "!!nom.exe!date de compilation!taille!" par programme lance depuis le demarrage ----
-    // (pratique des screensharers ; mesure 08/10 : 282 chaines en 0,8 s). DPS tourne en SYSTEM : il faut
+    // (pratique des screensharers ; mesure : 282 chaines en 0,8 s). DPS tourne en SYSTEM : il faut
     // ACTIVER SeDebugPrivilege, que le jeton admin porte deja, dans CE processus seulement (rien d'ecrit).
     [StructLayout(LayoutKind.Sequential, Pack = 1)] struct TOKPRIV { public int Count; public long Luid; public int Attr; }
     [DllImport("advapi32.dll", SetLastError = true)] static extern bool OpenProcessToken(IntPtr p, int access, out IntPtr tok);
@@ -677,7 +677,7 @@ function Test-Admin {
 
 function Invoke-InToolTemp {
     # Add-Type lance le compilateur, qui ecrit ses fichiers de travail dans %TEMP% puis les efface : des
-    # creations/suppressions dans le Temp du JOUEUR, au milieu des traces qu'on lit (mesure 08/10 : 2 fichiers
+    # creations/suppressions dans le Temp du JOUEUR, au milieu des traces qu'on lit (mesure : 2 fichiers
     # par compilation). On les cantonne au dossier de l'outil. Le prefetch de csc.exe reste inevitable.
     param([scriptblock]$Block)
     $dir = Join-Path $env:TEMP 'DexCheck\build'
@@ -816,8 +816,10 @@ function New-ProbeResult {
         Name     = $Name
         Status   = $Status
         Severity = $Severity
-        Summary  = $Summary
-        Details  = @($Details)
+        # Noms de fichiers, cles de registre et lignes de commande viennent du PC controle : un retour a
+        # la ligne y fabriquerait une fausse ligne de verdict dans le rapport, un ESC effacerait l'ecran.
+        Summary  = $Summary -replace '[\x00-\x1F\x7F]', ' '
+        Details  = @($Details | ForEach-Object { [string]$_ -replace '[\x00-\x1F\x7F]', ' ' })
     }
 }
 
@@ -907,7 +909,7 @@ function Find-AsciiNeedles {
 }
 
 function Get-BrowserHistoryGlobs {
-    # PUR. Bases d'historique par compte. Opera GX (tres joue) et Vivaldi ajoutes le 08/10 ; le WAL Firefox
+    # PUR. Bases d'historique par compte. Opera GX (tres joue) et Vivaldi ajoutes  ; le WAL Firefox
     # porte les visites RECENTES tant que Firefox ne les a pas fusionnees dans places.sqlite.
     param([string]$Local, [string]$Roaming)
     @("$Local\Google\Chrome\User Data\*\History",
@@ -1028,7 +1030,7 @@ function Probe-WindowsAge {
 
 function Get-UsnJournalCreated {
     # PUR. 'fsutil usn queryjournal' : la 1re ligne ':' + '0x' est l'ID du journal (FR 'ID de journal USN',
-    # EN 'Usn Journal ID'). Cet ID EST la date de creation du journal en FILETIME (mesure 08/10 :
+    # EN 'Usn Journal ID'). Cet ID EST la date de creation du journal en FILETIME (mesure :
     # 0x01dafe0ec76d66f9 = 03/09/2024). Rien de lisible => $null.
     param([string[]]$Lines)
     foreach ($l in @($Lines)) {
@@ -1166,7 +1168,7 @@ function Probe-DeletedFiles {
         foreach ($d in $recent) { $details.Add(("  {0:yyyy-MM-dd HH:mm}  {1}" -f $d.Time, $d.Name)) }
     }
     $flagHits = @($flagAll | Sort-Object Time -Descending)
-    # Un fichier source/doc supprime (config_loader.py, skill-map-loader.ts - mesure 16/09 sur un PC
+    # Un fichier source/doc supprime (config_loader.py, skill-map-loader.ts - mesure sur un PC
     # propre) n'est pas un loader de cheat : seul un mot FORT le garde (un colorbot aimbot.py existe).
     $srcExt = '(?i)\.(py|pyc|ts|tsx|js|jsx|mjs|cjs|rs|go|java|kt|c|cc|cpp|h|hpp|cs|md|txt|json|yaml|yml|toml|xml|html|css|map|rkyv|lock)$'
     $strong = @('aimbot','wallhack','triggerbot','unlockall','unlock_all','spoofer','hwidspoofer','injector','cheat')
@@ -1177,7 +1179,7 @@ function Probe-DeletedFiles {
         # Simplification : assemblies .NET par prefixe (System.Runtime.Loader.dll) ; un cheat qui se nomme
         # Microsoft.X.dll passe en OK ici, mais reste visible dans EXEC/Prefetch s'il a tourne.
         # Un DOSSIER au mot generique (ex. dossier temporaire pytest « test_loader_... ») n'est pas
-        # un executable de cheat (mesure 17/09). Les noms DISTINCTIFS passent par FLAG, pas ici.
+        # un executable de cheat (mesure). Les noms DISTINCTIFS passent par FLAG, pas ici.
         $isDir = $false; try { $isDir = [bool]$_.IsDir } catch { }
         $benign = $isDir -or ($n -match $srcExt) -or ($n -match '(?i)(^|[\s\\])(System|Microsoft)\.[\w.]+\.dll$') -or ($n -match '(?i)amd_fidelityfx_loader')
         -not ($benign -and -not (Test-WarnName $n $strong))
@@ -1418,7 +1420,7 @@ function ConvertFrom-PcaLaunchDic {
 function ConvertFrom-PcaGeneralDb {
     # PUR. PcaGeneralDb0/1.txt (meme dossier, UTF-16) : temps|type|chemin|PRODUIT|EDITEUR|version|id|message.
     # Le nom de produit vient des metadonnees de l'exe : renommer 'EngineOwningLoader.exe' en 'a.exe' ne le
-    # change pas. Format mesure le 08/10 sur Win11 (fichier remontant a 04/2025). Sources : Sygnia, A. Fortuna.
+    # change pas. Format mesure sur Win11 (fichier remontant a 04/2025). Sources : Sygnia, A. Fortuna.
     param([string[]]$Lines)
     $out = New-Object System.Collections.Generic.List[object]
     $inv = [Globalization.CultureInfo]::InvariantCulture
@@ -1608,7 +1610,7 @@ function Test-CheatNameMatch {
     # 'ring-1.exe' porte son extension : le test se fait avant de la retirer, sans 'spring-1.exe'.
     $avecExt = @($short | Where-Object { $_ -match '\.exe$' })
     if (Test-AnyWord $Text $avecExt) { return $true }
-    # Un motif COURT ne compte pas dans l'extension : 'kbfzc3ir.xim' (temporaire reel, mesure 08/10) n'est pas XIM.
+    # Un motif COURT ne compte pas dans l'extension : 'kbfzc3ir.xim' (temporaire reel, mesure) n'est pas XIM.
     $noExt = $Text -replace '\.[A-Za-z0-9]{1,5}$', ''
     return ((Test-AnyPattern $Text $long) -or (Test-AnyWord $noExt $short))
 }
@@ -1637,7 +1639,7 @@ function Test-WarnName {
 
 function Test-FlagName {
     # PUR. Regle UNIQUE des noms FLAG dans les sondes anti-wipe (Prefetch, PCA, EXEC, Shimcache, corbeille,
-    # MPLog, exclusions, injection...) : marque longue en sous-chaine, courte en mot entier. Avant le 08/10,
+    # MPLog, exclusions, injection...) : marque longue en sous-chaine, courte en mot entier. Avant,
     # le mot entier seul laissait passer 'EngineOwningLoader.exe' partout sauf PROC/PERSIST.
     param([string]$Text, [string[]]$Patterns)
     Test-CheatNameMatch $Text $Patterns
@@ -1646,7 +1648,7 @@ function Test-FlagName {
 function Get-PersistencePatterns {
     # PUR. Cheats + outils d'entree SUSPECTS (severite >= 1). Les outils de severite 0
     # (DS4Windows, Razer Synapse, G HUB, x360ce) sont legitimes : qu'ils demarrent avec
-    # Windows ne doit pas faire monter un PC propre en A VERIFIER (boucle 17/09).
+    # Windows ne doit pas faire monter un PC propre en A VERIFIER.
     $pat = @()
     foreach ($c in $script:CheatSoftware) { $pat += $c.Patterns }
     foreach ($t in $script:InputTools) { if ([int]$t.Severity -ge 1) { $pat += $t.App } }
@@ -1706,7 +1708,7 @@ function Probe-Processes {
 function Get-PersistenceHits {
     # PUR/testable. Entrees de demarrage = @{ Source ('Run'|'Tache'|'Demarrage'); Name; Command }.
     # Command = la LIGNE COMPLETE : pour une tache, Execute + Arguments. Sans les arguments, une tache
-    # 'powershell.exe -File ...\EngineOwningLoader.ps1' ne montrait que 'powershell.exe' (mesure 17/09 :
+    # 'powershell.exe -File ...\EngineOwningLoader.ps1' ne montrait que 'powershell.exe' (mesure :
     # 17 taches de la machine de reference lancent un interpreteur, le vrai programme n'est que dans les arguments).
     # Zone Temp/Downloads : suspecte pour Run et Demarrage (un programme qui se relance depuis Temp),
     # PAS pour une tache seule (installeurs et MAJ legitimes en posent) : la il faut un nom de cheat.
@@ -1843,7 +1845,7 @@ function Get-EventLogAssessment {
 function Test-EventLogReadable {
     # Get-WinEvent leve AUSSI une exception quand le journal est simplement VIDE. Confondre
     # "vide" et "refuse" rendrait N/A toute machine saine. Seul un refus d'acces compte.
-    # Seul "journal vide" (NoMatchingEventsFound, mesure 08/10) prouve qu'on a regarde. Journal absent
+    # Seul "journal vide" (NoMatchingEventsFound, mesure) prouve qu'on a regarde. Journal absent
     # (NoMatchingLogsFound), service EventLog arrete (EventLogException), refus : on n'a RIEN lu.
     param([string]$LogName, [scriptblock]$Reader = { param($n) Get-WinEvent -LogName $n -MaxEvents 1 -ErrorAction Stop })
     try { & $Reader $LogName | Out-Null; return $true }
@@ -2215,7 +2217,7 @@ function Probe-PsHistory {
         return (New-ProbeResult -Id 'PSHIST' -Name 'Historique PowerShell' -Status 'FLAG' -Severity 2 -Summary "$($flagHits.Count) telechargement(s)-et-execution d'une cible au nom de cheat distinctif" -Details $details)
     } elseif ($warnHits.Count -gt 0) {
         foreach ($h in $warnHits) { $details.Add("  download-and-exec : $($h.Line)") }
-        # INFO, pas WARN : installer un logiciel par irm|iex (winutil, scoop) est banal. Mesure 16/09 :
+        # INFO, pas WARN : installer un logiciel par irm|iex (winutil, scoop) est banal. Mesure :
         # ce seul WARN mettait un PC propre en A VERIFIER. Seule une cible cheat distinctive pese (FLAG).
         return (New-ProbeResult -Id 'PSHIST' -Name 'Historique PowerShell' -Status 'INFO' -Severity 0 -Summary "$($warnHits.Count) commande(s) telecharger-et-executer, aucune vers une cible cheat connue" -Details $details)
     }
@@ -2543,7 +2545,7 @@ function Get-PciProblemLevel {
 
 function Get-OrphanNvmeControllers {
     # PUR. Un controleur NVMe (classe PCI 0108) qui DEMARRE mais n'a aucun disque derriere : un vrai SSD
-    # expose toujours son disque (mesure 08/10 : Samsung 990 -> SCSI\Disk&Ven_NVMe...). Firmware DMA
+    # expose toujours son disque (mesure : Samsung 990 -> SCSI\Disk&Ven_NVMe...). Firmware DMA
     # deguise en SSD NVMe (astuce 2024-25 documentee : github.com/JPShag/PCILeech-DMA-Firmware) = pas de
     # namespace, donc pas de disque. Un controleur en ERREUR est deja traite par Get-PciProblemLevel.
     param([object[]]$Devices)
@@ -2670,12 +2672,12 @@ function Get-HwidAssessment {
     # SMBIOS (via WMI), MAC, MachineGuid. Il oublie souvent la COPIE que le systeme garde ailleurs :
     #  - HKLM\HARDWARE\DESCRIPTION\System\BIOS est rempli par le noyau AU BOOT depuis les tables SMBIOS ;
     #    si WMI dit autre chose => quelqu'un a patche l'un des deux depuis. On ne compare que les
-    #    paires ou les DEUX cotes sont non vides (mesure 14/09 : sur un MSI propre, le registre a des
+    #    paires ou les DEUX cotes sont non vides (mesure : sur un MSI propre, le registre a des
     #    serials VIDES alors que WMI les a -> comparer du vide accuserait un innocent).
     #  - PermanentAddress (MAC gravee dans la NIC) vs MacAddress (courante) : ecart = MAC forcee.
     #    Wi-Fi => INFO seulement (Windows propose 'adresses materielles aleatoires', legitime) ;
     #    Ethernet => WARN. Une valeur 'NetworkAddress' dans la cle du driver = forcage explicite => WARN.
-    #  - MachineGuid : ecrit a l'install. Cle reecrite >1 j APRES l'InstallDate => WARN (mesure 14/09 :
+    #  - MachineGuid : ecrit a l'install. Cle reecrite >1 j APRES l'InstallDate => WARN (mesure :
     #    sur ce PC la cle est ecrite 1 min AVANT l'InstallDate, donc un PC propre passe).
     # $SmbiosPairs = @{ Name; Wmi; Reg } ; $Nics = @{ Name; Mac; Permanent; Wifi } ; $RegOverrides = 'desc=MAC'.
     param($SmbiosPairs, $Nics, [string[]]$RegOverrides, $GuidKeyTime, $InstallDate)
@@ -2683,7 +2685,7 @@ function Get-HwidAssessment {
     $info = New-Object System.Collections.Generic.List[string]
     $norm = { param($s) if ($null -eq $s) { '' } else { ([string]$s -replace '[\x00\s\-:]', '').ToUpperInvariant() } }
     # PAS de @() autour des parametres : @(List[object]) leve 'Les types des arguments ne correspondent pas'
-    # sous StrictMode (mesure 14/09) ; foreach sur $null itere zero fois, c'est suffisant.
+    # sous StrictMode (mesure) ; foreach sur $null itere zero fois, c'est suffisant.
     foreach ($p in $SmbiosPairs) {
         if ($null -eq $p) { continue }
         $w = & $norm $p.Wmi; $r = & $norm $p.Reg
@@ -2921,7 +2923,7 @@ function Probe-Network {
 
 function Select-UserProfileDirs {
     # PUR/testable. Dossiers de profil a lire : le compte courant D'ABORD, puis les autres comptes
-    # Windows. Mesure 17/09 : 3 profils sur la machine de reference. Sans ca, un joueur qui triche depuis un
+    # Windows. Mesure : 3 profils sur la machine de reference. Sans ca, un joueur qui triche depuis un
     # 2e compte passait sous les sondes fichier en silence. Profils speciaux (services) et profils
     # systeme (hors \Users\) ecartes ; doublons ignores sans tenir compte de la casse.
     param($Profiles, [string]$Current)
@@ -3004,7 +3006,7 @@ function Get-UserProfileDirs {
 function Get-UserFolderRoots {
     # Bureau / Documents / Telechargements de l'utilisateur : chemins historiques ET emplacements
     # REELS. Avec OneDrive (sauvegarde des dossiers), le vrai Bureau est OneDrive\Bureau et
-    # %USERPROFILE%\Desktop reste un dossier residuel : mesure 17/09, 8 fichiers lus contre 33 reels.
+    # %USERPROFILE%\Desktop reste un dossier residuel : mesure, 8 fichiers lus contre 33 reels.
     # Parametres injectables pour les tests ; par defaut, on interroge Windows.
     param(
         [string]$ProfileDir = $env:USERPROFILE,
@@ -3361,7 +3363,7 @@ function ConvertFrom-MuiCacheName {
 function Get-RecentLnkTargets {
     # Dossier Recent de chaque profil : Windows y pose un .lnk par fichier ouvert ; la CIBLE y reste ecrite
     # meme quand le fichier vise a ete supprime (source : it-connect, forensic Windows part 13). Lecture via
-    # WScript.Shell sans Save() = rien n'est ecrit. Mesure 08/10 : 620 raccourcis en 2,5 s. Cible vide =
+    # WScript.Shell sans Save() = rien n'est ecrit. Mesure : 620 raccourcis en 2,5 s. Cible vide =
     # nom du raccourci (souvent le nom du fichier).
     param([string[]]$Dirs)
     $out = New-Object System.Collections.Generic.List[string]
@@ -3381,7 +3383,7 @@ function Get-JumpListPaths {
     # Jump Lists (Recent\AutomaticDestinations, CustomDestinations) : des raccourcis complets ranges dans un
     # fichier CFB, dont la cible survit a la suppression du fichier (source : it-connect, forensic Windows
     # part 13). Pas de parseur CFB : les chemins y sont en UTF-16, on les cherche aux deux alignements.
-    # Mesure 08/10 : 120 fichiers, 1 723 chemins, 1,5 s.
+    # Mesure : 120 fichiers, 1 723 chemins, 1,5 s.
     param([string[]]$Dirs)
     $set = New-Object 'System.Collections.Generic.HashSet[string]' ([StringComparer]::OrdinalIgnoreCase)
     foreach ($d in @($Dirs)) {
@@ -3411,7 +3413,7 @@ function Get-Utf16Paths {
 function Probe-Amcache {
     # Amcache.hve (InventoryApplicationFile) : chaque exe vu sur la machine, avec son chemin, garde apres la
     # suppression du fichier. PRESENCE, pas preuve d'execution (Microsoft IR, cybertriage 2025) : un FLAG ici
-    # reste hors des artefacts d'execution de la corroboration ROUGE. Mesure 08/10 : la ruche s'ouvre en lecture
+    # reste hors des artefacts d'execution de la corroboration ROUGE. Mesure : la ruche s'ouvre en lecture
     # PARTAGEE en admin (pas de reg load, pas de cliche), 4 262 chemins en 0,2 s.
     $details = New-Object System.Collections.Generic.List[string]
     $hve = Join-Path $env:SystemRoot 'AppCompat\Programs\Amcache.hve'
@@ -3703,7 +3705,7 @@ function Get-DefenderThreatAssessment {
 
 function Read-SharedText {
     # Lecture SEULE d'un fichier qu'un autre process tient ouvert en ecriture (le MPLog actif de Defender) :
-    # File.ReadAllText refuse ("en cours d'utilisation", mesure 08/10) ; FileShare.ReadWrite passe.
+    # File.ReadAllText refuse ("en cours d'utilisation", mesure) ; FileShare.ReadWrite passe.
     param([string]$Path, [Text.Encoding]$Encoding = [Text.Encoding]::UTF8)
     $fs = New-Object IO.FileStream($Path, [IO.FileMode]::Open, [IO.FileAccess]::Read, ([IO.FileShare]::ReadWrite -bor [IO.FileShare]::Delete))
     try { $sr = New-Object IO.StreamReader($fs, $Encoding, $true); return $sr.ReadToEnd() } finally { $fs.Dispose() }
@@ -3776,7 +3778,7 @@ function ConvertFrom-DpsString {
 function Probe-ExplorerMemory {
     # Chaines en memoire de l'Explorateur de CHAQUE session ouverte : chemins des fichiers ouverts, telecharges,
     # lances depuis le demarrage, meme supprimes depuis. Lecture seule (VM_READ). WARN au plus : une chaine
-    # memoire n'est pas datee et peut venir d'un simple apercu de dossier (recherche P2-C, 08/10).
+    # memoire n'est pas datee et peut venir d'un simple apercu de dossier.
     # Aiguilles de 5 caracteres et plus : 'xim' remplirait le plafond avec 'maxim' (limite assumee, les
     # boitiers se voient a l'USB).
     $details = New-Object System.Collections.Generic.List[string]
@@ -3867,7 +3869,7 @@ function Test-UserZoneDriverPath {
     # PUR/testable. Vrai si un chemin de driver kernel pointe sous \Users\ (Temp, Downloads, Desktop...).
     # C'est la signature d'un MAPPER : kdmapper enregistre un service SCM vers
     # \??\C:\Users\x\AppData\Local\Temp\iqvw64e.sys, charge, puis supprime le service - sauf si ca plante.
-    # \ProgramData N'EST PAS une zone user : les anti-triche y vivent (Battle.net randgrid.sys, mesure 14/09).
+    # \ProgramData N'EST PAS une zone user : les anti-triche y vivent (Battle.net randgrid.sys, mesure).
     param([string]$Path)
     if ([string]::IsNullOrWhiteSpace($Path)) { return $false }
     return [regex]::IsMatch($Path, '(?i)(^|[\\/])users[\\/]')
@@ -3993,7 +3995,7 @@ function Get-CiLogHits {
     # vulnerable), un driver non signe, un driver de spoofer : ils passent par la et laissent une ligne
     # DATEE qui survit a la suppression du .sys. Les messages sont LOCALISES (FR/EN...) : on n'analyse que
     # les CHEMINS (\Device\HarddiskVolumeN\... ou C:\...), independants de la langue.
-    # Bruit mesure 14/09 : 3033 tire aussi sur des DLL legitimes (Bonjour mdnsNSP.dll dans svchost) ->
+    # Bruit mesure : 3033 tire aussi sur des DLL legitimes (Bonjour mdnsNSP.dll dans svchost) ->
     # on ne garde que les .sys (drivers = le vecteur kernel), sauf nom de cheat distinctif (toute image).
     # Rend une List de @{ Id; Time; Path; Level } (FLAG = nom de cheat ; WARN = .sys refuse).
     param($Events, [string[]]$FlagPatterns)
@@ -4130,6 +4132,13 @@ function ConvertTo-HtmlText {
     return ($s -replace '&','&amp;' -replace '<','&lt;' -replace '>','&gt;' -replace '"','&quot;')
 }
 
+function ConvertTo-CleanNonce {
+    # PUR. Guillemet, backtick ou antislash final casseraient les arguments de la relance admin
+    # ("mot\" echappe son guillemet fermant) ; un retour a la ligne, le rapport.
+    param([string]$s)
+    return (($s -replace '["`]', '') -replace '[\x00-\x1F\x7F]+', ' ').Trim().TrimEnd('\').Trim()
+}
+
 function Get-Native64PowerShell {
     # PUR. Dans un PowerShell 32 bits sur Windows 64 bits, HKLM:\SOFTWARE (Run, IFEO) et
     # System32\drivers sont rediriges vers WOW6432Node / SysWOW64 : plusieurs sondes lisaient les
@@ -4178,7 +4187,7 @@ function Get-FindingScreenLines {
         # @( ) : une seule ligne de preuve serait deballee en scalaire et .Count leverait (StrictMode).
         $pick = @(if ($evidence.Count -gt 0) { $evidence } else { $details })
         # Les sondes ajoutent leurs lignes SUSPECTES en dernier (apres volumes, notes, activite
-        # recente) : les 6 dernieres. Mesure 17/09 : les 6 premieres montraient des .tmp de
+        # recente) : les 6 dernieres. Mesure : les 6 premieres montraient des .tmp de
         # compilation et cachaient la vraie ligne suspecte.
         foreach ($d in @($pick | Select-Object -Last 6)) { $out.Add(("    {0}" -f $d.Trim())) }
         if ($pick.Count -gt 6) { $out.Add(("    (+ {0} autre(s) dans la trace %TEMP%\DexCheck)" -f ($pick.Count - 6))) }
@@ -4401,7 +4410,9 @@ function Write-Reports {
     param($results, [string]$dir, [datetime]$start, [bool]$degraded, [bool]$deep)
     $verdict = Get-Verdict $results
     $stamp = $start.ToString('yyyyMMdd-HHmmss')
-    $base = "DexCheck_${env:COMPUTERNAME}_$stamp"
+    # Le rapport part chez le modo : rien de ce que le PC controle declare ne doit sortir du dossier
+    # (nom de fichier) ni s'executer a l'ouverture (HTML).
+    $base = "DexCheck_$($env:COMPUTERNAME -replace '[^\w.-]', '_')_$stamp"
     $txt = Join-Path $dir "$base.txt"
     $html = Join-Path $dir "$base.html"
 
@@ -4413,12 +4424,12 @@ function Write-Reports {
     [void]$sb.AppendLine("==================================================================")
     [void]$sb.AppendLine(" DEXCHECK - PC CHECK FORENSIC   v$script:Version   -   by DrDexter")
     [void]$sb.AppendLine("==================================================================")
-    [void]$sb.AppendLine(" Machine    : $env:COMPUTERNAME  /  Utilisateur : $env:USERNAME")
+    [void]$sb.AppendLine((" Machine    : $env:COMPUTERNAME  /  Utilisateur : $env:USERNAME" -replace '[\x00-\x1F\x7F]', ' '))
     # ISO 8601 : un rapport forensic est lu par des gens dont on ne connait pas la
     # locale, et `"$start"` rendait le format US (08/15/2026) sur un rapport francais.
     # 2026-08-15 ne peut etre confondu avec rien.
     [void]$sb.AppendLine(" Date       : " + $start.ToString('yyyy-MM-dd HH:mm:ss'))
-    if (-not [string]::IsNullOrWhiteSpace($script:Nonce)) { [void]$sb.AppendLine(" Nonce      : $script:Nonce   (dicte par le modo => ce rapport a ete genere LIVE pour cette session)") }
+    if (-not [string]::IsNullOrWhiteSpace($script:Nonce)) { [void]$sb.AppendLine(" Nonce      : $script:Nonce   (dicte par le modo pendant le check)") }
     # Empreinte du SCRIPT qui a produit ce rapport. Sans elle, le rapport annonce sa
     # version ("v1.0.0") sans la PROUVER : un script modifie imprime la meme ligne. Avec
     # elle, le modo compare a l'empreinte officielle et sait s'il lit la sortie du vrai
@@ -4493,7 +4504,7 @@ function Write-Reports {
     $limHtml = ($script:Limites | ForEach-Object { ConvertTo-HtmlText $_ }) -join '<br>'
     $hotTitle = if ($hot.Count -gt 0) { "$($hot.Count) point(s) a regarder (FLAG / WARN)" } else { "Aucun FLAG ni WARN" }
     $htmlDoc = @"
-<!DOCTYPE html><html lang='fr'><head><meta charset='utf-8'><title>DexCheck $env:COMPUTERNAME</title>
+<!DOCTYPE html><html lang='fr'><head><meta charset='utf-8'><title>DexCheck $(ConvertTo-HtmlText $env:COMPUTERNAME)</title>
 <style>body{background:#0f1115;color:#e5e7eb;font-family:Segoe UI,Arial,sans-serif;margin:24px;max-width:1100px}
 h1{font-size:20px}h2{font-size:15px;margin:22px 0 8px;color:#cbd5e1}.v{display:inline-block;padding:4px 12px;border-radius:6px;color:#fff;background:$vColor;font-weight:bold}
 .act{background:#171a21;border-left:4px solid $vColor;padding:8px 12px;margin:10px 0;font-size:14px}
@@ -4501,7 +4512,7 @@ details{border-bottom:1px solid #1f2430;padding:6px 0}summary{cursor:pointer;fon
 .det{color:#9ca3af;font-size:12px;padding:6px 0 4px 52px;white-space:pre-wrap}
 .meta{color:#9ca3af;font-size:12px}.lim{margin-top:20px;color:#9ca3af;font-size:12px;border-top:1px solid #1f2430;padding-top:12px}</style></head><body>
 <h1>DEXCHECK - PC Check forensic <span style='color:#6b7280;font-size:13px'>v$script:Version &middot; by DrDexter</span></h1>
-<p>Machine <b>$env:COMPUTERNAME</b> / $env:USERNAME &middot; $($start.ToString('yyyy-MM-dd HH:mm:ss'))$(if(-not [string]::IsNullOrWhiteSpace($script:Nonce)){" &middot; nonce <b>$(ConvertTo-HtmlText $script:Nonce)</b>"}) &middot; Verdict : <span class='v'>$verdict</span></p>
+<p>Machine <b>$(ConvertTo-HtmlText $env:COMPUTERNAME)</b> / $(ConvertTo-HtmlText $env:USERNAME) &middot; $($start.ToString('yyyy-MM-dd HH:mm:ss'))$(if(-not [string]::IsNullOrWhiteSpace($script:Nonce)){" &middot; nonce <b>$(ConvertTo-HtmlText $script:Nonce)</b>"}) &middot; Verdict : <span class='v'>$verdict</span></p>
 <div class='act'><b>ACTION :</b> $(ConvertTo-HtmlText (Get-VerdictAction $verdict))</div>
 <p class='meta'>Bilan : $(ConvertTo-HtmlText (Get-StatusTally $results)) &middot; Mode $(if($deep){'approfondi (-Deep)'}else{'rapide'})$(if($degraded){' &middot; <b>DEGRADE (sans admin)</b>'}) &middot; Empreinte du script : <code>$(ConvertTo-HtmlText $script:SelfHash)</code></p>
 <p style='color:#cbd5e1;font-size:13px'>$((Get-VerdictReasoning $results | ForEach-Object { ConvertTo-HtmlText $_ }) -join '<br>')</p>
@@ -4600,8 +4611,7 @@ function Invoke-DexCheck {
     $start = Get-Date
     $script:IsAdmin = Test-Admin
     $degraded = -not $script:IsAdmin
-    # nonce : nettoye ("/backtick -> arg casse a l'elevation), stocke pour affichage + rapport
-    $script:Nonce = if ($Nonce) { ($Nonce -replace '["`]', '').Trim() } else { '' }
+    $script:Nonce = if ($Nonce) { ConvertTo-CleanNonce $Nonce } else { '' }
 
     # Elevation (ignoree si pas de chemin de script -> dot-source/iex : on reste en degrade)
     if (-not $script:IsAdmin -and -not $NoElevate -and -not [string]::IsNullOrWhiteSpace($PSCommandPath)) {
