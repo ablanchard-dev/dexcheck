@@ -26,7 +26,10 @@ if not exist "%~dp0DexCheck.ps1" (
 
 net session >nul 2>&1
 if %errorlevel% neq 0 (
-    powershell -NoProfile -Command "Start-Process -FilePath '%~f0' -Verb RunAs" 2>nul
+    rem  Le chemin passe par une variable : une apostrophe dans le dossier (O'Brien)
+    rem  casserait la commande si on le collait dans le texte.
+    set "DEXCHECK_BAT=%~f0"
+    powershell -NoProfile -Command "Start-Process -FilePath $env:DEXCHECK_BAT -Verb RunAs" 2>nul
     rem  "if errorlevel 1" et PAS "if %%errorlevel%% neq 0" : dans un bloc entre
     rem  parentheses, %%errorlevel%% est developpe au PARSING, donc il vaudrait
     rem  encore le code de "net session". "if errorlevel 1" lit la valeur VIVE.

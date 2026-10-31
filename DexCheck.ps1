@@ -9,9 +9,10 @@
 
     Switches :
       -Deep       analyse approfondie (plus lent, pour un joueur deja suspect)
-      -Nonce      mot dicte par le modo au moment du check : imprime a l'ecran + dans le
-                  rapport, donc plie dans le hash SHA256. Prouve que le rapport a ete
-                  genere LIVE pour CETTE session (anti-rapport-prefabrique / anti-rejeu).
+      -Nonce      mot dicte par le modo au moment du check, en ligne de commande : imprime a
+                  l'ecran et dans le rapport. Montre en direct que le run est celui de CETTE
+                  session. Le rapport enregistre, lui, reste un fichier modifiable : la preuve
+                  est ce que le modo voit defiler.
       -NoElevate  ne pas tenter l'elevation UAC (tests)
       -NoPause    ne pas attendre une touche a la fin (tests / automation)
       -OutputDir  dossier des fichiers de trace txt/html/csv (defaut : %TEMP%\DexCheck)
@@ -25,7 +26,7 @@ param(
     [switch]$NoElevate,
     [switch]$NoPause,
     [string]$OutputDir,
-    [string]$Nonce,   # mot dicte par le modo au moment du check : imprime + plie dans le hash => preuve que le run est LIVE (anti-rapport-prefabrique)
+    [string]$Nonce,   # mot dicte par le modo au moment du check : imprime a l'ecran et dans le rapport
     [int]$FreeSpaceCapMB = 1024,
     [switch]$NoRun   # charge les fonctions sans lancer le check (tests unitaires : . DexCheck.ps1 -NoRun)
 )
@@ -34,24 +35,10 @@ Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 try { [Console]::OutputEncoding = [System.Text.Encoding]::UTF8 } catch { }
 
-$script:Version  = '1.2.0'
+$script:Version  = '1.3.0'
 
-# La sortie va-t-elle a l'ecran, ou dans un fichier / un tuyau ?
-#
-# 🔴 Mesure du 18/09/2026. La ligne de progression de chaque sonde est ecrite sans saut de
-# ligne, puis EFFACEE par un retour chariot + 78 espaces + retour chariot. A l'ecran c'est
-# exactement ce qu'il faut : le modo voit defiler le direct, et c'est l'argument central du
-# produit. Rediriges, ces retours chariot deviennent des SAUTS DE LIGNE :
-#
-#     [  3/38] Age de Windows ...          <- la progression, censee etre effacee
-#                                          <- les 78 espaces de l'effacement
-#      3/38 [ OK ] Age de Windows ...      <- le vrai resultat
-#
-# Trois lignes par sonde au lieu d'une. Mesure sur un run reel redirige : 133 lignes, dont
-# **76 d'effacement** — plus de la moitie du fichier. Un modo qui capture le check pour le
-# partager envoie ca.
-#
-# On ne SUPPRIME donc pas le direct : on ne l'ecrit que la ou il s'efface vraiment.
+# La ligne de progression s'efface par retour chariot + espaces. Redirigee, chaque retour chariot devient
+# un saut de ligne (mesure sur un run reel : 76 lignes vides sur 133) : on ne l'ecrit qu'a l'ecran.
 $script:ASortieRedirigee = try { [Console]::IsOutputRedirected } catch { $false }
 # Empreinte du script lui-meme, calculee au lancement et imprimee dans le rapport.
 # `n/a` si le script est dot-source ou colle dans la console (pas de chemin sur disque) :
@@ -74,17 +61,17 @@ $script:CheatSoftware = @(
     @{ Name='PhantomOverlay'; Patterns=@('phantomoverlay','phantom overlay'); Domains=@('phantomoverlay.com'); GenericName=$false }
     @{ Name='Lavicheats'; Patterns=@('lavicheats'); Domains=@('lavicheats.com'); GenericName=$false }
     @{ Name='Skript.gg'; Patterns=@('skript.gg','skriptgg'); Domains=@('skript.gg'); GenericName=$false }
-    @{ Name='Interwebz'; Patterns=@('interwebz'); Domains=@('interwebz.cc','interwebz.gg'); GenericName=$false }
+    @{ Name='Interwebz'; Patterns=@('interwebz.cc','interwebz.gg','interwebz.exe','interwebzloader','interwebz loader','interwebz_loader'); Domains=@('interwebz.cc','interwebz.gg'); GenericName=$false }
     @{ Name='Memesense'; Patterns=@('memesense'); Domains=@('memesense.com','memesense.org'); GenericName=$false }
-    @{ Name='Ring-1'; Patterns=@('ring-1','ring1cheats'); Domains=@('ring-1.io'); GenericName=$false }
+    @{ Name='Ring-1'; Patterns=@('ring-1.io','ring-1.exe','ring1cheats','ring1loader','ring-1 loader','ring-1_loader','ring-1-loader'); Domains=@('ring-1.io'); GenericName=$false }
     @{ Name='Fecurity'; Patterns=@('fecurity'); Domains=@('fecurity.com','fecurity.net'); GenericName=$false }
     @{ Name='Disconnect.gg'; Patterns=@('disconnect.gg'); Domains=@('disconnect.gg'); GenericName=$false }
     @{ Name='Coldware/ColdVision'; Patterns=@('coldware','coldvision'); Domains=@('coldware.io','coldvision.io'); GenericName=$false }
-    @{ Name='Hypervision'; Patterns=@('hypervision','hypercheats'); Domains=@('hypercheats.ru','hypervision.io'); GenericName=$false }
+    @{ Name='Hypervision'; Patterns=@('hypervision.io','hypervision.exe','hypercheats','hypervisionloader','hypervision loader','hypervision_loader'); Domains=@('hypercheats.ru','hypervision.io'); GenericName=$false }
     # Noms generiques (mots courants) -> domaine/installeur uniquement
     @{ Name='Cobra'; Patterns=@('cobraaim','cobracheats'); Domains=@('cobracheats.com'); GenericName=$true }
     @{ Name='Susano'; Patterns=@('susanocheats'); Domains=@('susano.gg'); GenericName=$true }
-    @{ Name='Abstract/Abstrakt'; Patterns=@('abstrakt'); Domains=@('abstrakt.cc'); GenericName=$true }
+    @{ Name='Abstract/Abstrakt'; Patterns=@('abstrakt.cc'); Domains=@('abstrakt.cc'); GenericName=$true }
     @{ Name='Klar'; Patterns=@('klarcheats'); Domains=@('klar.gg'); GenericName=$true }
     # Boutiques hardware DMA/HID (aimbot sur 2e PC, meta 2025) : DOMAINE SEUL (Patterns vide) ->
     # ne touche QUE l'historique navigateur, jamais un match de nom de fichier. Une visite = WARN
@@ -154,14 +141,17 @@ $script:VirtualPadDrivers = @('vigembus','nefarius','virtual gamepad','vjoy','sc
 # master131/ExtremeInjector) est un nom de PRODUIT distinctif -> reste FLAG (portait le FLAG KALMA
 # via l'ancien mot 'injector' ; promu en entree propre pour ne pas evider le moat en demouvant 'injector').
 $script:CheatFlagWords = @(
-    'engineowning','enginowning','phantomoverlay','lavicheats','interwebz','memesense',
-    'fecurity','disconnect.gg','coldware','coldvision','hypervision','hypercheats',
-    # 17/09 : 'susano' (Naruto) et 'abstrakt' (mot allemand/nordique) accusaient des fichiers
+    'engineowning','enginowning','phantomoverlay','lavicheats','memesense',
+    'fecurity','disconnect.gg','coldware','coldvision','hypercheats',
+    # 'susano' (Naruto) et 'abstrakt' (mot allemand/nordique) accusaient des fichiers
     # ordinaires ; leurs produits sont GenericName. Seul le nom compose distinctif reste FLAG.
-    'ring-1','susanocheats','klarcheats','cobraaim','cronus','xim',
-    'bleachbit','privazer','skript.gg','extreme injector','extremeinjector','extreme_injector'
+    # 'ring-1', 'interwebz' et 'hypervision' seuls designent aussi un jeu (ELDEN RING-1.12), de l'argot,
+    # une camera : ces marques passent par leur domaine et leurs noms de programme (CheatSoftware).
+    'susanocheats','klarcheats','cobraaim','cronus','xim',
+    'cronusmax','cronuszen','reasnow','gtuner','consoletuner','strikepack',
+    'skript.gg','extreme injector','extremeinjector','extreme_injector'
 )
-# reWASD = outil de remap LEGITIME (dual-use) -> WARN, jamais FLAG (decision Alex 03/07 : un mec
+# reWASD = outil de remap LEGITIME (dual-use) -> WARN, jamais FLAG (un joueur
 # clean ne doit pas ressortir SUSPECT ; seul un VRAI cheat FLAG). Cronus/XIM restent FLAG (hardware
 # d'anti-recoil = vraie triche, sev2 dans InputTools).
 # Mots generiques/dual-use ET mots de CATEGORIE (aimbot/wallhack...) : WARN, jamais FLAG seul. Un nom
@@ -169,9 +159,13 @@ $script:CheatFlagWords = @(
 # pas ; seul un nom de PRODUIT distinctif escalade en FLAG. Coherent avec la sonde historique PowerShell.
 # Marques longues cherchees en MOT ENTIER malgre leur longueur (collision mesuree avec un mot de joueur).
 # Lue aussi par le C# (FlagMatch) : une seule liste.
-$script:FlagWordOnly = @('coldware')
+$script:FlagWordOnly = @('coldware','strikepack','ring-1.exe','interwebz.exe','hypervision.exe')
 $script:CheatWarnWords = @('cheat','loader','skript','hwid','cleaner','unlocker','rewasd',
-    'aimbot','wallhack','triggerbot','unlockall','unlock_all','spoofer','hwidspoofer','injector')
+    'aimbot','wallhack','triggerbot','unlockall','unlock_all','spoofer','hwidspoofer','injector',
+    # Outils reels mais pas des cheats a eux seuls : a verifier, et ANTIFOR juge deja l'effacement.
+    'bleachbit','privazer','cheatengine','kdmapper')
+# Un film ou une image porte un nom, pas une capacite : son titre ne vaut jamais FLAG. Partage avec le C#.
+$script:MediaFilePattern = '(?i)^(?!.*\.(exe|dll|sys|ps1|bat|cmd|scr)\b).*\.(mp4|mkv|avi|mov|webm|wmv|flv|mp3|wav|flac|m4a|ogg|jpe?g|png|gif|webp|bmp|pdf|docx?|pptx?|xlsx?)["''\s]*$'
 # Union (mots + patterns providers distinctifs) = scan grossier "suspect tout court ?" cote C#.
 $script:DeleteSuspectPatterns = @($script:CheatFlagWords + $script:CheatWarnWords)
 foreach ($c in $script:CheatSoftware) { if (-not $c.GenericName) { $script:DeleteSuspectPatterns += $c.Patterns } }
@@ -419,7 +413,7 @@ public static class DexCheckUsnReader {
         } finally { CloseHandle(h); }
         var arr = new string[res.Count]; res.CopyTo(arr); return arr;
     }
-    // Les dossiers OneDrive portent TOUS l'attribut ReparsePoint (revue 08/10 : 843/843) : les sauter rendait la
+    // Les dossiers OneDrive portent TOUS l'attribut ReparsePoint (843 sur 843 mesures) : les sauter rendait la
     // sonde aveugle sur OneDrive\Documents. On les suit ; une boucle de jonction est bornee par la profondeur
     // (les jonctions historiques du profil refusent de toute facon l'enumeration).
     const int MaxWalkDepth = 32;
@@ -438,15 +432,19 @@ public static class DexCheckUsnReader {
         }
         return res.ToArray();
     }
-    // "cheat sheet" (aide-memoire) : le mot generique "cheat" y est un faux ami (mesure 08/10 : un PDF de trading).
-    static readonly System.Text.RegularExpressions.Regex BenignPhrases = new System.Text.RegularExpressions.Regex(@"cheat[\s_.\-]*sheets?", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+    // "cheat sheet" (aide-memoire) et "anti-cheat" (Easy Anti-Cheat) : le mot generique "cheat" y est un faux ami.
+    static readonly System.Text.RegularExpressions.Regex BenignPhrases = new System.Text.RegularExpressions.Regex(@"cheat[\s_.\-]*sheets?|anti[\s_.\-]*cheat", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
     public static string StripBenignPhrases(string s) { return BenignPhrases.Replace(s, " "); }
     public static string[] FlagWordOnly = new string[0];   // rempli depuis $script:FlagWordOnly
+    public static System.Text.RegularExpressions.Regex MediaFile;   // rempli depuis $script:MediaFilePattern
     public static bool FlagMatch(string hay, string pat) {
+        return FlagNameMatch(hay, pat) && !(MediaFile != null && MediaFile.IsMatch(hay));
+    }
+    static bool FlagNameMatch(string hay, string pat) {
         if (pat.Length >= 8 && Array.IndexOf(FlagWordOnly, pat) < 0) return hay.IndexOf(pat, StringComparison.Ordinal) >= 0;
         // Motif court : jamais dans l'extension ('kbfzc3ir.xim' n'est pas XIM).
         int dot = hay.LastIndexOf('.'); int sep = hay.LastIndexOfAny(new char[] { '\\', '/' });
-        if (dot > sep && hay.Length - dot - 1 >= 1 && hay.Length - dot - 1 <= 5) hay = hay.Substring(0, dot);
+        if (!pat.EndsWith(".exe") && dot > sep && hay.Length - dot - 1 >= 1 && hay.Length - dot - 1 <= 5) hay = hay.Substring(0, dot);
         return WordMatch(hay, pat);
     }
     static bool WordMatch(string hay, string pat) {
@@ -691,7 +689,7 @@ function Invoke-InToolTemp {
         & $Block
     } finally {
         $env:TMP = $o1; $env:TEMP = $o2
-        # Revue 08/10 : ne pas laisser le dossier de build derriere soi.
+        # ne pas laisser le dossier de build derriere soi.
         Remove-Item -LiteralPath $dir -Recurse -Force -ErrorAction SilentlyContinue
     }
 }
@@ -701,6 +699,7 @@ function Initialize-UsnReader {
         Invoke-InToolTemp { Add-Type -TypeDefinition $script:UsnCSharp -Language CSharp -ErrorAction Stop }
     }
     [DexCheckUsnReader]::FlagWordOnly = [string[]]@($script:FlagWordOnly)
+    [DexCheckUsnReader]::MediaFile = New-Object System.Text.RegularExpressions.Regex $script:MediaFilePattern
 }
 
 function Get-UsnDeletes {
@@ -887,7 +886,7 @@ function Get-FileBytesText {
 function Find-AsciiNeedles {
     # Cherche des chaines ASCII dans un fichier ENTIER (meme verrouille), par blocs avec chevauchement :
     # un historique de navigateur depasse 50 Mo chez un gros utilisateur, et Get-FileBytesText le
-    # tronquait sans le dire (revue 08/10). Rend les chaines trouvees et le nombre d'octets lus.
+    # tronquait sans le dire. Rend les chaines trouvees et le nombre d'octets lus.
     param([string]$Path, [string[]]$Needles, [int]$ChunkBytes = 16MB)
     $found = New-Object 'System.Collections.Generic.HashSet[string]' ([StringComparer]::OrdinalIgnoreCase)
     # Minuscules UNE fois par bloc + recherche Ordinal : OrdinalIgnoreCase coutait 5 s sur 15 Mo x 31 domaines.
@@ -990,28 +989,41 @@ function Probe-Identity {
     New-ProbeResult -Id 'IDENT' -Name 'Identite & horloge' -Status $status -Severity $sev -Summary $summary -Details $details
 }
 
+function Get-WindowsAgeAssessment {
+    # PUR. Une grosse mise a jour Windows remet InstallDate a zero et laisse une cle 'Source OS (Updated on
+    # <date US>)' datee du meme moment. Sans cette distinction, tout joueur a jour sort A VERIFIER 30 jours.
+    # Limite : la cle s'ecrit avec des droits admin, c'est un argument contre le faux positif, pas une preuve.
+    param([int]$Days, [datetime]$Install, [string[]]$SourceOsKeys)
+    if ($Days -ge 30) { return @{ Status='OK'; Severity=0; Summary="Windows installe il y a $Days jours" } }
+    foreach ($k in @($SourceOsKeys)) {
+        if ([string]$k -notmatch 'Updated on (.+?)\)') { continue }
+        $d = [datetime]::MinValue
+        if (-not [datetime]::TryParse($Matches[1], [Globalization.CultureInfo]::InvariantCulture, [Globalization.DateTimeStyles]::None, [ref]$d)) { continue }
+        if ([math]::Abs(($Install - $d).TotalDays) -le 3) {
+            return @{ Status='INFO'; Severity=0; Summary="Grosse mise a jour Windows il y a $Days jours (pas une reinstallation)" }
+        }
+    }
+    if ($Days -lt 7) { return @{ Status='WARN'; Severity=1; Summary="Reinstallation tres recente ($Days j) - juste avant le check ?" } }
+    return @{ Status='WARN'; Severity=1; Summary="Installation recente ($Days jours) - a verifier" }
+}
+
 function Probe-WindowsAge {
     $details = New-Object System.Collections.Generic.List[string]
     $os = Get-CimInstance Win32_OperatingSystem -ErrorAction Stop
     $install = $os.InstallDate
     $age = (Get-Date) - $install
     $days = [int]$age.TotalDays
-    $details.Add("Date d'installation Windows : $install  ($days jours)")
+    $details.Add(("Date d'installation Windows : {0:yyyy-MM-dd HH:mm}  ({1} jours)" -f $install, $days))
     try {
         $winDir = Get-Item "$script:SysDrive\Windows" -ErrorAction SilentlyContinue
-        if ($null -ne $winDir) { $details.Add("Creation du dossier Windows : $($winDir.CreationTime)") }
+        if ($null -ne $winDir) { $details.Add(("Creation du dossier Windows : {0:yyyy-MM-dd}" -f $winDir.CreationTime)) }
     } catch { }
 
-    $status='OK'; $sev=0; $summary="Windows installe il y a $days jours"
-    if ($days -lt 7) {
-        $status='WARN'; $sev=1
-        $summary="Reinstallation tres recente ($days j) - juste avant le check ?"
-        $details.Add("NOTE : neuf PC / nouveau SSD / mise a jour majeure peuvent aussi reinitialiser cette date. SUSPECT surtout si recoupe avec USN purge / event log efface / outil de wipe.")
-    } elseif ($days -lt 30) {
-        $status='WARN'; $sev=1
-        $summary="Installation recente ($days jours) - a verifier"
-    }
-    New-ProbeResult -Id 'WINAGE' -Name 'Age de Windows' -Status $status -Severity $sev -Summary $summary -Details $details
+    $keys = @(); try { $keys = @(Get-ChildItem 'HKLM:\SYSTEM\Setup' -ErrorAction Stop | ForEach-Object { $_.PSChildName } | Where-Object { $_ -like 'Source OS*' }) } catch { }
+    foreach ($k in $keys) { $details.Add("Mise a jour enregistree : $k") }
+    $a = Get-WindowsAgeAssessment -Days $days -Install $install -SourceOsKeys $keys
+    if ($days -lt 7 -and $a.Status -eq 'WARN') { $details.Add("NOTE : neuf PC / nouveau SSD peuvent aussi reinitialiser cette date. SUSPECT surtout si recoupe avec USN purge / event log efface / outil de wipe.") }
+    New-ProbeResult -Id 'WINAGE' -Name 'Age de Windows' -Status $a.Status -Severity $a.Severity -Summary $a.Summary -Details $details
 }
 
 function Get-UsnJournalCreated {
@@ -1034,6 +1046,15 @@ function Test-UsnJournalRecreated {
     param($Created, $InstallDate, [datetime]$Now = (Get-Date))
     if ($null -eq $Created -or $null -eq $InstallDate) { return $false }
     return (($Now - $Created).TotalDays -lt 7) -and (($Created - $InstallDate).TotalDays -gt 7)
+}
+
+function Get-UsnQueryState {
+    # PUR. fsutil traduit ses messages : seul un 'pas actif' reconnu vaut un signal d'evasion, tout autre
+    # echec (refus, BitLocker, Windows allemand) est non concluant. Le biais va vers l'innocent.
+    param([int]$Code, [string]$Text)
+    if ($Code -eq 0) { return 'ACTIVE' }
+    if ($Text -match "(?i)not active|n.est pas actif|nicht aktiv|no est.{0,2} activ|non .{0,10}attiv|n.o est.{0,2} ativ") { return 'INACTIVE' }
+    return 'UNKNOWN'
 }
 
 function Probe-Usn {
@@ -1059,10 +1080,10 @@ function Probe-Usn {
             if ($null -ne $created) { $details.Add(("    Journal cree le {0:yyyy-MM-dd HH:mm}" -f $created)) }
             # Disque systeme seulement : un 2e SSD neuf a legitimement un journal neuf.
             if ($drive -eq $script:SysDrive -and (Test-UsnJournalRecreated -Created $created -InstallDate $install)) { $recreated = $created }
-        } elseif ($text -match '(?i)denied|refus|locked|verrouill|chiffr|bitlocker|encrypt') {
-            # acces refuse / volume verrouille-chiffre : NON concluant, pas un signal de masquage
+        } elseif ((Get-UsnQueryState $code $text) -ne 'INACTIVE') {
+            # Refus, volume verrouille, message d'une langue inconnue : NON concluant, pas un signal de masquage.
             $locked.Add($drive)
-            $details.Add("USN non lu sur $drive (acces refuse / volume verrouille ou chiffre, non concluant) : $text")
+            $details.Add("USN non lu sur $drive (non concluant) : $text")
         } else {
             $inactive.Add($drive)
             $details.Add("USN INACTIF sur $drive (code $code) : $text")
@@ -1109,7 +1130,7 @@ function Probe-DeletedFiles {
     $partial = New-Object System.Collections.Generic.List[string]
     foreach ($drive in $drives) {
         $scan = $null
-        try { $scan = Get-UsnScan -Volume $drive -FlagPatterns $flagPat -WarnPatterns $script:CheatWarnWords } catch { $details.Add("  $drive : USN illisible/inactif (ignore)"); continue }
+        try { $scan = Get-UsnScan -Volume $drive -FlagPatterns $flagPat -WarnPatterns $script:CheatWarnWords } catch { $details.Add("  $drive : USN illisible/inactif"); $partial.Add($drive); continue }
         $readAny = $true
         if ([int]$scan.StopError -ne 0) {
             $partial.Add($drive)
@@ -1151,12 +1172,14 @@ function Probe-DeletedFiles {
     $strong = @('aimbot','wallhack','triggerbot','unlockall','unlock_all','spoofer','hwidspoofer','injector','cheat')
     $warnHits = @($warnAll | Where-Object {
         $n = [string]$_.Name
-        # ponytail: assemblies .NET par prefixe (System.Runtime.Loader.dll) ; un cheat qui se nomme
+        # Paquet de jeu remplace par un patch (charm_voidwalker_injector.rpak d'Apex), media : jamais un programme.
+        if (($n -match '(?i)\.(rpak|starpak|pak|bnk|wem|ff|xpak)$') -or ($n -match $script:MediaFilePattern)) { return $false }
+        # Simplification : assemblies .NET par prefixe (System.Runtime.Loader.dll) ; un cheat qui se nomme
         # Microsoft.X.dll passe en OK ici, mais reste visible dans EXEC/Prefetch s'il a tourne.
         # Un DOSSIER au mot generique (ex. dossier temporaire pytest « test_loader_... ») n'est pas
         # un executable de cheat (mesure 17/09). Les noms DISTINCTIFS passent par FLAG, pas ici.
         $isDir = $false; try { $isDir = [bool]$_.IsDir } catch { }
-        $benign = $isDir -or ($n -match $srcExt) -or ($n -match '(?i)(^|[\s\\])(System|Microsoft)\.[\w.]+\.dll$')
+        $benign = $isDir -or ($n -match $srcExt) -or ($n -match '(?i)(^|[\s\\])(System|Microsoft)\.[\w.]+\.dll$') -or ($n -match '(?i)amd_fidelityfx_loader')
         -not ($benign -and -not (Test-WarnName $n $strong))
     } | Sort-Object Time -Descending)
     if ($flagHits.Count -gt 0) {
@@ -1169,6 +1192,9 @@ function Probe-DeletedFiles {
         $details.Add("SUPPRESSIONS AU NOM GENERIQUE (loader/cheat/skript... = dual-use, a verifier, PAS un ban) :")
         foreach ($h in ($warnHits | Select-Object -First 25)) { $details.Add(("  {0:yyyy-MM-dd HH:mm}  {1}{2}" -f $h.Time, $h.Name, $h.Tag)) }
         return (New-ProbeResult -Id 'DELFILES' -Name 'Fichiers supprimes (USN)' -Status 'WARN' -Severity 1 -Summary "$($warnHits.Count) suppression(s) au nom generique (mod-loader/cheat sheet ?) - a verifier" -Details $details)
+    }
+    if ($partial.Count -gt 0) {
+        return (New-ProbeResult -Id 'DELFILES' -Name 'Fichiers supprimes (USN)' -Status 'INFO' -Severity 0 -Summary "$grandTotal suppressions lues, aucun nom suspect ; lecture incomplete sur : $($partial -join ', ')" -Details $details)
     }
     if ($grandTotal -eq 0) {
         return (New-ProbeResult -Id 'DELFILES' -Name 'Fichiers supprimes (USN)' -Status 'OK' -Severity 0 -Summary "Aucune suppression dans la retention USN (tous volumes)" -Details $details)
@@ -1416,7 +1442,7 @@ function Get-PcaSearchText {
 
 function Test-PcaWarn {
     # PUR. Mots GENERIQUES sur le CHEMIN seulement : le nom de produit d'outils propres en contient
-    # ('Windows Boot Loader', 'IObit Unlocker' ; revue du 08/10). Le produit sert au FLAG (marque distinctive),
+    # ('Windows Boot Loader', 'IObit Unlocker'). Le produit sert au FLAG (marque distinctive),
     # en bonus : il se change en quelques secondes (Resource Hacker) et beaucoup de loaders n'en ont pas.
     param($Entry)
     Test-WarnName ([string]$Entry.Path) @($script:CheatWarnWords)
@@ -1512,7 +1538,7 @@ function Probe-DeepFreeSpaceScan {
         $details.Add("INFO de corroboration, PAS un verdict. Sur SSD+TRIM l'espace libre est souvent zeroe (faible rendement) ; et une chaine trouvee peut venir d'un rapport / installeur / script SUPPRIME (y compris DexCheck). A recouper avec l'historique navigateur, le prefetch et la timeline USN avant toute conclusion. Absence de hit != absence de cheat.")
         if (@($hits).Count -gt 0) {
             foreach ($x in $hits) { $details.Add("  INDICE BRUT : $x") }
-            return (New-ProbeResult -Id 'DEEPFREE' -Name '[-Deep] Scan espace libre' -Status 'INFO' -Severity 0 -Summary "$(@($hits).Count) indice(s) brut(s) cheat/DMA en espace libre (a corroborer, ne compte pas au verdict)" -Details $details)
+            return (New-ProbeResult -Id 'DEEPFREE' -Name '[-Deep] Scan espace libre' -Status 'INFO' -Severity 0 -Summary "$(@($hits).Count) indice(s) brut(s) en espace libre, souvent un rapport ou un script supprime, DexCheck compris (ne compte pas au verdict)" -Details $details)
         }
         New-ProbeResult -Id 'DEEPFREE' -Name '[-Deep] Scan espace libre' -Status 'OK' -Severity 0 -Summary ("Aucun indice dans {0} Go scannes" -f [math]::Round($scanned/1GB,2)) -Details $details
     } catch {
@@ -1560,16 +1586,28 @@ function Probe-Prefetch {
     New-ProbeResult -Id 'PREFETCH' -Name 'Prefetch' -Status $status -Severity $sev -Summary $summary -Details $details
 }
 
+function Remove-UserName {
+    # PUR. Le nom du compte Windows est dans tous les chemins : un joueur nomme Xim ou Cronus ferait
+    # FLAG sur chacun de ses programmes, Discord compris.
+    param([string]$Text)
+    $Text -replace '(?i)\\users\\[^\\]+(?=\\|$)', '\users'
+}
+
 function Test-CheatNameMatch {
     # PUR. Un nom ou chemin porte-t-il un motif de cheat ? Marque LONGUE (>= 8) : sous-chaine,
-    # pour attraper 'EngineOwningLoader.exe'. Motif COURT : frontiere de mot, sinon 'ring-1'
-    # accuse 'spring-1.5'. Partage par les sondes Process et Persistence.
+    # pour attraper 'EngineOwningLoader.exe'. Motif COURT : frontiere de mot, sinon 'xim'
+    # accuse 'Maxim'. Partage par les sondes Process et Persistence.
     param([string]$Text, [string[]]$Patterns)
     if ([string]::IsNullOrEmpty($Text)) { return $false }
+    if ($Text -match $script:MediaFilePattern) { return $false }
+    $Text = Remove-UserName $Text
     # Marques longues qui sont AUSSI un morceau de mot courant chez un joueur : mot entier seulement.
-    # 'coldware' est dans 'ColdWarEdit.mp4' (Black Ops Cold War) : revue du 08/10, mesure.
+    # 'coldware' est dans 'ColdWarEdit.mp4' (Black Ops Cold War), mesure.
     $long  = @($Patterns | Where-Object { $_ -and $_.Length -ge 8 -and $script:FlagWordOnly -notcontains $_ })
     $short = @($Patterns | Where-Object { $_ -and ($_.Length -lt 8 -or $script:FlagWordOnly -contains $_) })
+    # 'ring-1.exe' porte son extension : le test se fait avant de la retirer, sans 'spring-1.exe'.
+    $avecExt = @($short | Where-Object { $_ -match '\.exe$' })
+    if (Test-AnyWord $Text $avecExt) { return $true }
     # Un motif COURT ne compte pas dans l'extension : 'kbfzc3ir.xim' (temporaire reel, mesure 08/10) n'est pas XIM.
     $noExt = $Text -replace '\.[A-Za-z0-9]{1,5}$', ''
     return ((Test-AnyPattern $Text $long) -or (Test-AnyWord $noExt $short))
@@ -1592,9 +1630,9 @@ function Get-PrefetchWarnPatterns {
 
 function Test-WarnName {
     # PUR. Regle UNIQUE des mots GENERIQUES (WARN) : mot entier, apres avoir retire les faux amis connus
-    # ("cheat sheet" = aide-memoire ; mesure 08/10 : un PDF de trading ouvert faisait A VERIFIER).
+    # ("cheat sheet" = aide-memoire, "Easy Anti-Cheat" = l'inverse d'un cheat) et le nom du compte.
     param([string]$Text, [string[]]$Patterns)
-    Test-AnyWord ($Text -replace '(?i)cheat[\s_.\-]*sheets?', ' ') $Patterns
+    Test-AnyWord ((Remove-UserName $Text) -replace '(?i)cheat[\s_.\-]*sheets?|anti[\s_.\-]*cheat', ' ') $Patterns
 }
 
 function Test-FlagName {
@@ -1622,7 +1660,7 @@ function Test-ProcessIsCheat {
     # ('svchost.exe --config engineowning') est quand meme attrape. On ne lisait que le nom avant.
     param([string]$Name, [string]$Path, [string]$CommandLine, [string[]]$CheatPatterns)
     # Nom/chemin : une marque LONGUE (>= 8) matche en sous-chaine pour attraper 'EngineOwningLoader.exe' ;
-    # un motif COURT exige une frontiere de mot, sinon 'ring-1' accusait 'C:\dev\spring-1.5\java.exe'.
+    # un motif COURT exige une frontiere de mot, sinon 'xim' accusait 'C:\dev\maxim\java.exe'.
     foreach ($s in @($Name, $Path)) {
         if (Test-CheatNameMatch $s $CheatPatterns) { return $true }
     }
@@ -1669,7 +1707,7 @@ function Get-PersistenceHits {
     # PUR/testable. Entrees de demarrage = @{ Source ('Run'|'Tache'|'Demarrage'); Name; Command }.
     # Command = la LIGNE COMPLETE : pour une tache, Execute + Arguments. Sans les arguments, une tache
     # 'powershell.exe -File ...\EngineOwningLoader.ps1' ne montrait que 'powershell.exe' (mesure 17/09 :
-    # 17 taches du PC d'Alex lancent un interpreteur, le vrai programme n'est que dans les arguments).
+    # 17 taches de la machine de reference lancent un interpreteur, le vrai programme n'est que dans les arguments).
     # Zone Temp/Downloads : suspecte pour Run et Demarrage (un programme qui se relance depuis Temp),
     # PAS pour une tache seule (installeurs et MAJ legitimes en posent) : la il faut un nom de cheat.
     param($Entries, [string[]]$Patterns)
@@ -1679,8 +1717,8 @@ function Get-PersistenceHits {
         if ($null -eq $e) { continue }
         $nm = [string]$e.Name; $cmd = [string]$e.Command; $src = [string]$e.Source
         if ((Test-CheatNameMatch $cmd $Patterns) -or (Test-CheatNameMatch $nm $Patterns)) { $hits.Add("${src}: $nm = $cmd") }
-        # Zone Temp : Run et Demarrage seulement (revue 17/09 : etendue par erreur aux services et au WMI,
-        # ou un installeur legitime pose un binaire dans C:\Windows\Temp).
+        # Zone Temp : Run et Demarrage seulement. Un service ou un abonnement WMI y vient souvent d'un
+        # installeur legitime qui pose un binaire dans C:\Windows\Temp.
         elseif ($src -in @('Run','Demarrage') -and (Test-AnyPattern $cmd @('\temp\','\downloads\'))) { $hits.Add("$src en zone temp: $nm = $cmd") }
         # Service Windows ou abonnement WMI qui s'execute depuis le PROFIL utilisateur : rarement legitime
         # (un service s'installe sous Program Files). Pas pour Run : Discord/Spotify y pointent tous vers AppData.
@@ -1822,11 +1860,27 @@ function Get-LogClearSeverity {
     return 2
 }
 
+function Get-ClearedLogChannel {
+    # PUR. Le XML de l'event 104 porte deux <Channel> : le sien (System) puis, dans UserData, le journal efface.
+    param([string]$Xml)
+    $m = [regex]::Matches([string]$Xml, '<Channel>([^<]*)</Channel>')
+    if ($m.Count -eq 0) { return '' }
+    $m[$m.Count - 1].Groups[1].Value
+}
+
+function Test-MajorLogChannel {
+    # PUR. Un optimiseur vide des journaux applicatifs mineurs : seuls ceux qui gardent les traces d'un
+    # joueur, dont ceux que lisent les sondes CILOG et Defender, valent un effacement. Canal illisible : compte, faute de pouvoir dire que c'est anodin.
+    param([string]$Channel)
+    [string]::IsNullOrEmpty($Channel) -or (@('Security','System','Application','Microsoft-Windows-CodeIntegrity/Operational','Microsoft-Windows-Windows Defender/Operational') -contains $Channel)
+}
+
 function Probe-EventLogs {
     $details = New-Object System.Collections.Generic.List[string]
     $status='OK'; $sev=0; $summary='Journaux coherents'
     $cleared = New-Object System.Collections.Generic.List[string]
     $clearTimes = New-Object System.Collections.Generic.List[object]
+    $minorCleared = New-Object System.Collections.Generic.List[string]
     $secReadable = Test-EventLogReadable -LogName 'Security'
     $sysReadable = Test-EventLogReadable -LogName 'System'
     if (-not $secReadable) { $details.Add("Journal Security NON LISIBLE (droits admin requis) : l'effacement d'audit (1102) n'a pas pu etre verifie.") }
@@ -1834,25 +1888,33 @@ function Probe-EventLogs {
     # 1102 = Security log cleared, 104 = autre log cleared
     try {
         $e1102 = @(Get-WinEvent -FilterHashtable @{LogName='Security'; Id=1102} -MaxEvents 5 -ErrorAction SilentlyContinue)
-        foreach($e in $e1102){ $cleared.Add("Security efface le $($e.TimeCreated)"); $clearTimes.Add($e.TimeCreated) }
+        foreach($e in $e1102){ $cleared.Add(("Security efface le {0:yyyy-MM-dd HH:mm}" -f $e.TimeCreated)); $clearTimes.Add($e.TimeCreated) }
     } catch { }
     try {
-        $e104 = @(Get-WinEvent -FilterHashtable @{LogName='System'; Id=104} -MaxEvents 5 -ErrorAction SilentlyContinue)
-        foreach($e in $e104){ $cleared.Add("Journal efface (104) le $($e.TimeCreated)"); $clearTimes.Add($e.TimeCreated) }
+        # Large : un optimiseur vide plusieurs journaux mineurs et noierait celui qui compte.
+        $e104 = @(Get-WinEvent -FilterHashtable @{LogName='System'; Id=104} -MaxEvents 500 -ErrorAction SilentlyContinue)
+        foreach($e in $e104){
+            $chan = Get-ClearedLogChannel $e.ToXml()
+            if (Test-MajorLogChannel $chan) { $cleared.Add(("Journal {0} efface (104) le {1:yyyy-MM-dd HH:mm}" -f $chan, $e.TimeCreated)); $clearTimes.Add($e.TimeCreated) }
+            else { $minorCleared.Add(("Journal mineur {0} efface le {1:yyyy-MM-dd HH:mm}" -f $chan, $e.TimeCreated)) }
+        }
     } catch { }
     if ($cleared.Count -gt 0) {
         $status='FLAG'; $sev = Get-LogClearSeverity $clearTimes.ToArray()
         if ($sev -lt 2) { $sev = 2 }   # dates illisibles : on garde au moins le FLAG
         $summary = if ($sev -ge 3) { "Journaux d'evenements EFFACES ($($cleared.Count)), dont un il y a moins de 7 jours" } else { "Journaux d'evenements effaces ($($cleared.Count)), le plus recent il y a plus de 7 jours" }
         foreach($c in $cleared){ $details.Add("  $c") }
+    } elseif ($minorCleared.Count -gt 0) {
+        $status='WARN'; $sev=1; $summary="Journal(aux) mineur(s) efface(s) : $($minorCleared.Count) (souvent un optimiseur)"
     }
+    foreach($c in $minorCleared){ $details.Add("  $c") }
     # plus ancien event System vs install : distinguer le ROLLOVER normal (log plein qui
     # ecrase les vieux events, ubiquiste) d'une vraie purge/troncature. Un log court n'est
     # suspect QUE s'il n'est PAS plein (sinon c'est juste la taille max atteinte).
     try {
         $oldest = Get-WinEvent -LogName System -Oldest -MaxEvents 1 -ErrorAction SilentlyContinue
         if ($null -ne $oldest) {
-            $details.Add("Plus ancien event System : $($oldest.TimeCreated)")
+            $details.Add(("Plus ancien event System : {0:yyyy-MM-dd HH:mm}" -f $oldest.TimeCreated))
             $os = Get-CimInstance Win32_OperatingSystem -ErrorAction SilentlyContinue
             $fill = $null; $maxMB = $null
             try {
@@ -2043,7 +2105,7 @@ function Probe-Browsers {
     if ($checked -eq 0) {
         New-ProbeResult -Id 'BROWSER' -Name 'Navigateurs (sites cheats)' -Status 'NA' -Severity 0 -Summary "Aucune base navigateur trouvee" -Details $details
     } elseif ($unreadDb -eq $checked) {
-        # Revue 08/10 : toutes les bases illisibles rendaient OK "N base(s), aucun domaine".
+        # toutes les bases illisibles rendaient OK "N base(s), aucun domaine".
         New-ProbeResult -Id 'BROWSER' -Name 'Navigateurs (sites cheats)' -Status 'NA' -Severity 0 -Summary "$checked base(s) trouvee(s), aucune lisible" -Details $details
     } elseif ($hits.Count -gt 0) {
         foreach($h in $hits){ $details.Add("  HIT: $h") }
@@ -2056,15 +2118,15 @@ function Probe-Browsers {
 }
 
 function Get-DomainHits {
-    # PUR/testable : rend les domaines (parmi $domains) presents en sous-chaine dans $haystack
-    # (insensible a la casse). Meme semantique que la sonde Navigateurs (un domaine 'lavicheats.com'
-    # est deja borne par des points) -> pas de Test-AnyWord ici. Rend une List (consommer sans @()).
+    # PUR/testable : rend les domaines (parmi $domains) presents dans $haystack, bornes pour que
+    # 'betterplay.me' ne soit pas dans 'betterplay.media'. Un point a gauche reste permis (sous-domaine).
+    # Rend une List (consommer sans @()).
     param([string]$haystack, [string[]]$domains)
     $hits = New-Object System.Collections.Generic.List[string]
     if ([string]::IsNullOrEmpty($haystack)) { return ,$hits }
     foreach($d in $domains){
         if ([string]::IsNullOrEmpty($d)) { continue }
-        if ($haystack.IndexOf($d, [System.StringComparison]::OrdinalIgnoreCase) -ge 0) { $hits.Add($d) }
+        if ([regex]::IsMatch($haystack, '(?i)(?<![a-z0-9-])' + [regex]::Escape($d) + '(?![a-z0-9-])')) { $hits.Add($d) }
     }
     return ,$hits
 }
@@ -2079,7 +2141,7 @@ function Get-PsHistoryHits {
     param([string[]]$lines, [string[]]$flagPatterns)
     $hits = New-Object System.Collections.Generic.List[object]
     if ($null -eq $lines) { return ,$hits }
-    # ponytail: on couvre les verbes download-and-exec courants. Deux cas VOLONTAIREMENT ignores
+    # Simplification : on couvre les verbes download-and-exec courants. Deux cas VOLONTAIREMENT ignores
     # (trop de faux positifs pour le gain) : le raccourci '-e'/'-en' de -EncodedCommand (bare '-e'
     # collisionne partout), et le telechargement-puis-lancement en DEUX etapes (iwr -OutFile x ;
     # Start-Process x) dont la regex serait fragile et bruyante. Tout reste WARN de toute facon.
@@ -2153,7 +2215,7 @@ function Probe-PsHistory {
         return (New-ProbeResult -Id 'PSHIST' -Name 'Historique PowerShell' -Status 'FLAG' -Severity 2 -Summary "$($flagHits.Count) telechargement(s)-et-execution d'une cible au nom de cheat distinctif" -Details $details)
     } elseif ($warnHits.Count -gt 0) {
         foreach ($h in $warnHits) { $details.Add("  download-and-exec : $($h.Line)") }
-        # INFO, pas WARN : installer un logiciel par irm|iex (Claude, winutil, scoop) est banal. Mesure 16/09 :
+        # INFO, pas WARN : installer un logiciel par irm|iex (winutil, scoop) est banal. Mesure 16/09 :
         # ce seul WARN mettait un PC propre en A VERIFIER. Seule une cible cheat distinctive pese (FLAG).
         return (New-ProbeResult -Id 'PSHIST' -Name 'Historique PowerShell' -Status 'INFO' -Severity 0 -Summary "$($warnHits.Count) commande(s) telecharger-et-executer, aucune vers une cible cheat connue" -Details $details)
     }
@@ -2273,7 +2335,7 @@ function Probe-RecycleBin {
     }
     $denied = @($rbErr).Count
     if ($seen -eq 0) {
-        # Revue 08/10 : sans droits, les dossiers des autres comptes refusent en silence => ce n'est pas "vide".
+        # sans droits, les dossiers des autres comptes refusent en silence => ce n'est pas "vide".
         if ($denied -gt 0) { return (New-ProbeResult -Id 'RECYCLE' -Name 'Corbeille' -Status 'NA' -Severity 0 -Summary "Corbeille non lue : $denied dossier(s) refuse(s) (admin requis)" -Details @("Aucun `$I lisible ; $denied refus d'acces.")) }
         return (New-ProbeResult -Id 'RECYCLE' -Name 'Corbeille' -Status 'OK' -Severity 0 -Summary "Corbeille vide (tous disques)" -Details @("Aucun fichier `$I sur les disques fixes."))
     }
@@ -2351,7 +2413,7 @@ function Get-PythonSitePackages {
     foreach ($pd in $profiles) {
         $globs.Add("$pd\AppData\Local\Programs\Python\Python*\Lib\site-packages")
         $globs.Add("$pd\AppData\Roaming\Python\Python*\site-packages")
-        # Python du Microsoft Store (revue 08/10 : non couvert).
+        # Python du Microsoft Store.
         $globs.Add("$pd\AppData\Local\Packages\PythonSoftwareFoundation.Python.*\LocalCache\local-packages\Python*\site-packages")
         foreach ($c in 'anaconda3','miniconda3') { $globs.Add("$pd\$c\Lib\site-packages"); $globs.Add("$pd\$c\envs\*\Lib\site-packages") }
         foreach ($r in @(@($pd) + @(Get-UserFolderRoots -ProfileDir $pd -Desktop '' -Documents '' -Downloads ''))) {
@@ -2706,19 +2768,30 @@ function Probe-Hwid {
 
 function Get-SystemSecurityAssessment {
     # Logique PURE testable. `testsigning ON` = drivers non signes autorises = le levier
-    # classique du BYOVD et des cartes DMA : c'est un FLAG severite 3. Il se lit avec
+    # classique du BYOVD et des cartes DMA, mais aussi un mode de developpeur de pilotes : FLAG
+    # severite 2, a recouper, jamais ROUGE seul. Il se lit avec
     # bcdedit, QUI EXIGE L'ADMIN. Sans elevation la sonde ecrivait bien "non verifie" dans
     # les details -- mais son RESUME affirmait quand meme "Pas de mode test / signature
     # contournee". Le detail etait honnete, le titre mentait ; c'est le titre que lit un modo.
     param([int]$FlagCount, [bool]$BcdChecked = $true, [bool]$SecureBootKnown = $true)
-    if ($FlagCount -gt 0) { return @{ Status='FLAG'; Severity=3 } }
+    if ($FlagCount -gt 0) { return @{ Status='FLAG'; Severity=2 } }
     if (-not $BcdChecked) {
-        return @{ Status='NA'; Severity=0; Summary="testsigning / nointegritychecks NON verifies (bcdedit exige l'admin) : le contournement de signature n'a pas ete controle" }
+        return @{ Status='NA'; Severity=0; Summary="testsigning / nointegritychecks NON verifies (options de demarrage illisibles) : le contournement de signature n'a pas ete controle" }
     }
     if (-not $SecureBootKnown) {
         return @{ Status='OK'; Severity=0; Summary="Pas de mode test / signature contournee (Secure Boot non lisible : BIOS legacy ou non applicable)" }
     }
-    @{ Status='OK'; Severity=0; Summary="Pas de mode test / signature contournee (bcdedit et Secure Boot lus)" }
+    @{ Status='OK'; Severity=0; Summary="Pas de mode test / signature contournee (options de demarrage et Secure Boot lus)" }
+}
+
+function Get-BootOptionFlags {
+    # PUR. SystemStartOptions dit comment Windows a demarre, en mots-cles non traduits : contrairement a
+    # la sortie de bcdedit (yes/oui/ja/..., incomplete en russe ou en polonais), il ne depend pas de la langue.
+    param([string]$Options)
+    $f = @()
+    if ($Options -match '(?i)\bTESTSIGNING\b') { $f += 'testsigning ON (drivers non signes autorises)' }
+    if ($Options -match '(?i)\bDISABLE_INTEGRITY_CHECKS\b') { $f += 'nointegritychecks ON' }
+    return $f
 }
 
 function Probe-SystemSecurity {
@@ -2732,19 +2805,26 @@ function Probe-SystemSecurity {
         $sbKnown = $true
         if (-not $sb) { $details.Add("  (desactive - a noter)") }
     } catch { $details.Add("Secure Boot : non applicable (BIOS legacy ou non lisible)") }
-    # bcdedit testsigning / nointegritychecks
+    try {
+        $opts = [string](Get-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Control' -Name SystemStartOptions -ErrorAction Stop).SystemStartOptions
+        foreach ($bf in @(Get-BootOptionFlags $opts)) { $flags.Add($bf) }
+        $details.Add("Options de demarrage lues : $($opts.Trim())")
+        $bcdChecked = $true
+    } catch { $details.Add("Options de demarrage illisibles.") }
+    # bcdedit testsigning / nointegritychecks : voit aussi ce qui s'appliquera au prochain demarrage.
     if (Test-Admin) {
         try {
             $bcd = & cmd /c "bcdedit /enum {current} 2>&1" | Out-String
+            if ($LASTEXITCODE -ne 0) { throw "bcdedit code $LASTEXITCODE" }
             # on FLAG seulement sur une valeur AFFIRMATIVE connue (multi-locale), jamais sur
             # l'inconnu -> evite un faux ROUGE sur Windows de/nl/es/it ou le mot "Non" differe.
-            if ($bcd -match '(?im)^\s*testsigning\s+(yes|oui|ja|si|sim|on)\b') { $flags.Add("testsigning ON (drivers non signes autorises)") }
-            if ($bcd -match '(?im)^\s*nointegritychecks\s+(yes|oui|ja|si|sim|on)\b') { $flags.Add("nointegritychecks ON") }
+            if (($bcd -match '(?im)^\s*testsigning\s+(yes|oui|ja|si|sim|on)\b') -and -not $flags.Contains('testsigning ON (drivers non signes autorises)')) { $flags.Add("testsigning ON (drivers non signes autorises)") }
+            if (($bcd -match '(?im)^\s*nointegritychecks\s+(yes|oui|ja|si|sim|on)\b') -and -not $flags.Contains('nointegritychecks ON')) { $flags.Add("nointegritychecks ON") }
             $details.Add("bcdedit testsigning/nointegritychecks inspectes.")
             $bcdChecked = $true
         } catch { $details.Add("bcdedit illisible.") }
     } else {
-        $details.Add("bcdedit : admin requis (non verifie).")
+        $details.Add("bcdedit : admin requis (prochain demarrage non verifie).")
     }
     # TPM
     try {
@@ -2792,7 +2872,8 @@ function Get-ActiveConnections {
         foreach($c in @(Get-NetTCPConnection -State Established -ErrorAction Stop)){
             & $add "$($c.RemoteAddress)" $c.RemotePort $c.OwningProcess
         }
-        return $conns
+        # La virgule garde la List : sinon PowerShell la deroule, et .Count plante sous StrictMode a 0 ou 1 connexion.
+        return ,$conns
     } catch { }
     try {
         foreach($ln in (& netstat -ano 2>$null)){
@@ -2805,7 +2886,7 @@ function Get-ActiveConnections {
             & $add $ra $rp $parts[4]
         }
     } catch { }
-    return $conns
+    return ,$conns
 }
 
 function Probe-Network {
@@ -2840,7 +2921,7 @@ function Probe-Network {
 
 function Select-UserProfileDirs {
     # PUR/testable. Dossiers de profil a lire : le compte courant D'ABORD, puis les autres comptes
-    # Windows. Mesure 17/09 : 3 profils sur le PC d'Alex. Sans ca, un joueur qui triche depuis un
+    # Windows. Mesure 17/09 : 3 profils sur la machine de reference. Sans ca, un joueur qui triche depuis un
     # 2e compte passait sous les sondes fichier en silence. Profils speciaux (services) et profils
     # systeme (hors \Users\) ecartes ; doublons ignores sans tenir compte de la casse.
     param($Profiles, [string]$Current)
@@ -2888,8 +2969,8 @@ function Select-UserHiveRoots {
 
 function Select-ReadableHives {
     # PUR/testable (lecture injectee). Sans admin, Windows refuse d'ouvrir la ruche d'un AUTRE compte
-    # connecte : les sondes echouaient en silence et le rapport la comptait quand meme comme lue (revue
-    # 17/09). Ne garder que les ruches reellement ouvrables ; nommer les autres dans Unread.
+    # connecte : les sondes echouaient en silence et le rapport la comptait quand meme comme lue.
+    # Ne garder que les ruches reellement ouvrables ; nommer les autres dans Unread.
     param($Selection, [scriptblock]$CanRead)
     $ok = New-Object System.Collections.Generic.List[object]
     $unread = New-Object System.Collections.Generic.List[string]
@@ -2944,6 +3025,13 @@ function Get-UserFolderRoots {
     return $out.ToArray()
 }
 
+function Get-KnownCheatSeverity {
+    # PUR. Un programme qui tourne ou installe condamne ; un dossier au meme nom, peut-etre vide, reste a verifier.
+    param([string[]]$Hits)
+    if (@($Hits | Where-Object { $_ -notmatch ' : dossier ' }).Count -gt 0) { return 3 }
+    return 2
+}
+
 function Probe-KnownCheats {
     $details = New-Object System.Collections.Generic.List[string]
     $hits = New-Object System.Collections.Generic.List[string]
@@ -2976,9 +3064,27 @@ function Probe-KnownCheats {
     $details.Add("Providers verifies : $($script:CheatSoftware.Count) (process/dossiers/installes ; domaines = sonde Navigateurs).")
     if ($hits.Count -gt 0) {
         foreach($h in $hits){ $details.Add("  HIT: $h") }
-        New-ProbeResult -Id 'CHEATS' -Name 'Cheats logiciels connus' -Status 'FLAG' -Severity 3 -Summary "Cheat connu detecte : $($hits.Count)" -Details $details
+        $kSev = Get-KnownCheatSeverity @($hits)
+        New-ProbeResult -Id 'CHEATS' -Name 'Cheats logiciels connus' -Status 'FLAG' -Severity $kSev -Summary "Cheat connu detecte : $($hits.Count)" -Details $details
     } else {
         New-ProbeResult -Id 'CHEATS' -Name 'Cheats logiciels connus' -Status 'OK' -Severity 0 -Summary "Aucun provider connu (hors historique nav.)" -Details $details
+    }
+}
+
+function Test-InputAppName {
+    # PUR. Sous-chaine ('CronusZen' est un Cronus), mais 'Counter-Strike Pack' et 'Strike Package' n'ont
+    # rien d'un Strike Pack.
+    param([string]$Name, [string[]]$Tokens)
+    Test-AnyPattern ($Name -replace '(?i)counter[\s\-]*strike|strike\s*package', ' ') $Tokens
+}
+
+function Select-BusReportedNames {
+    # PUR. Beaucoup d'appareils n'ont pas cette propriete : PowerShell rend alors un objet SANS .Data, et
+    # le lire sous StrictMode leve une exception.
+    param($Properties)
+    foreach ($bp in @($Properties)) {
+        $data = if ($bp) { $bp.PSObject.Properties['Data'] } else { $null }
+        if ($data -and $data.Value) { [pscustomobject]@{ FriendlyName = [string]$data.Value; InstanceId = [string]$bp.InstanceId } }
     }
 }
 
@@ -2989,17 +3095,25 @@ function Probe-InputManipulation {
     $devs = @()
     $pnpFail = $null
     try { $devs = @(Get-PnpDevice -ErrorAction Stop | Select-Object FriendlyName, InstanceId) } catch { $pnpFail = $_.Exception.Message }
+    # Un boitier HID s'affiche 'USB Input Device' : son vrai nom est dans ce que le firmware annonce sur le bus,
+    # lisible seulement quand il est branche.
+    $busRead = $false
+    try {
+        $devs += @(Select-BusReportedNames @(Get-PnpDevice -PresentOnly -Class USB -ErrorAction Stop | Get-PnpDeviceProperty -KeyName 'DEVPKEY_Device_BusReportedDeviceDesc' -ErrorAction SilentlyContinue))
+        $busRead = $true
+    } catch { }
     $drivers = @()
     try { $drivers = (Get-CimInstance Win32_SystemDriver -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Name) } catch { }
     foreach($t in $script:InputTools){
         $reason = $null; $sev = $t.Severity
-        foreach($n in $names){ if (Test-AnyPattern $n $t.App) { $reason="app '$n'"; break } }
+        foreach($n in $names){ if (Test-InputAppName $n $t.App) { $reason="app '$n'"; break } }
         if (-not $reason -and $t.Usb.Count -gt 0){ foreach($dv in $devs){ $hay = ('{0} {1}' -f $dv.FriendlyName, $dv.InstanceId); if (Test-AnyWord $hay $t.Usb) { $reason="device '$($dv.FriendlyName)'"; break } } }
         if (-not $reason -and $t.Driver.Count -gt 0){ foreach($dr in $drivers){ if (Test-AnyPattern $dr $t.Driver) { $reason="driver '$dr'"; break } } }
         if ($reason){ $hits.Add([pscustomobject]@{ Name=$t.Name; Reason=$reason; Sev=$sev }) }
     }
     $details.Add("Outils d'input verifies : $($script:InputTools.Count) (app/driver/USB). Dual-use : presence = a verifier, escalade si hardware/anti-recoil.")
-    $details.Add("Detection USB par description (FriendlyName + InstanceId). VID/PID specifiques non codes en dur (non confirmes par source fiable au build) : le match par nom couvre Cronus/XIM/Titan.")
+    if (-not $busRead) { $details.Add("Nom annonce par le firmware NON lu : seul le nom Windows a ete compare.") }
+    $details.Add("Detection USB par nom (FriendlyName, InstanceId, nom annonce par le firmware pour ce qui est branche). VID/PID non codes en dur faute de source fiable : un boitier qui annonce un nom neutre passe.")
     if ($hits.Count -gt 0) {
         $maxSev = ($hits | Measure-Object -Property Sev -Maximum).Maximum
         $status = if ($maxSev -ge 2) { 'FLAG' } elseif ($maxSev -ge 1) { 'WARN' } else { 'OK' }
@@ -3018,10 +3132,9 @@ function Probe-InputManipulation {
 function Get-UsbHistoryHits {
     # Pur -> testable. Recoit les descriptions de devices USB DEJA branches (historique registre,
     # meme debranches) et rend les hits contre les tokens USB de $script:InputTools (word-boundary,
-    # meme semantique que la sonde INPUT live). Un descripteur USB vient du FIRMWARE du device, pas
-    # d'un nom de fichier renommable : c'est la trace materielle d'un branchement physique passe.
-    # Complete INPUT qui ne voit que ce qui est branche a l'instant T (un Cronus debranche 5 min
-    # avant le check passait au travers).
+    # meme semantique que la sonde INPUT live). Complete INPUT qui ne voit que ce qui est branche a
+    # l'instant T. Limite : ces descriptions viennent surtout de l'INF du pilote, pas du firmware : un
+    # boitier reconnu comme simple 'USB Input Device' n'y porte pas son nom.
     param([string[]]$Descs, $Tools)
     $hits = New-Object System.Collections.Generic.List[object]
     if ($null -eq $Descs) { return ,$hits }
@@ -3046,7 +3159,7 @@ function Probe-UsbHistory {
             foreach ($inst in (Get-ChildItem $vid.PSPath -ErrorAction SilentlyContinue)) {
                 $read = $true
                 $p = Get-ItemProperty $inst.PSPath -ErrorAction SilentlyContinue
-                # DeviceDesc/FriendlyName = descripteur firmware (nom produit en clair, ex "Cronus").
+                # DeviceDesc/FriendlyName : nom donne par le pilote ou l'appareil.
                 # Acces via PSObject.Properties[] : sous StrictMode, un .Prop absent (ou $p $null)
                 # jetterait et ferait tomber TOUTE la sonde en NA - beaucoup de cles USB n'ont pas FriendlyName.
                 $fn = ''; $dd = ''
@@ -3064,7 +3177,7 @@ function Probe-UsbHistory {
     if (-not $read) {
         return (New-ProbeResult -Id 'USBHIST' -Name 'Historique USB (devices debranches)' -Status 'NA' -Severity 0 -Summary "Aucune entree USB historique lisible" -Details $details)
     }
-    # ponytail: date de branchement (LastArrivalDate, sous-cle Properties/GUID) non lue - marginale
+    # Simplification : date de branchement (LastArrivalDate, sous-cle Properties/GUID) non lue - marginale
     # (le modo fait de toute facon expliquer le device) ; a ajouter si un jour on veut trier par fraicheur.
     $details.Add("$($descs.Count) device(s) USB deja branche(s) sur cette machine (historique registre, y compris debranches).")
     $hits = Get-UsbHistoryHits -Descs $descs -Tools $script:InputTools
@@ -3075,7 +3188,7 @@ function Probe-UsbHistory {
         $sum = "$($hits.Count) device(s) d'input/anti-recoil dans l'historique USB (a pu etre debranche avant le check)"
         New-ProbeResult -Id 'USBHIST' -Name 'Historique USB (devices debranches)' -Status $status -Severity $maxSev -Summary $sum -Details $details
     } else {
-        New-ProbeResult -Id 'USBHIST' -Name 'Historique USB (devices debranches)' -Status 'OK' -Severity 0 -Summary "Aucun boitier Cronus/XIM/kmbox dans l'historique USB" -Details $details
+        New-ProbeResult -Id 'USBHIST' -Name 'Historique USB (devices debranches)' -Status 'OK' -Severity 0 -Summary "Aucun boitier reconnu a son nom dans l'historique USB (un boitier HID generique n'y porte pas son nom)" -Details $details
     }
 }
 
@@ -3094,12 +3207,23 @@ function Test-IsGpcScript {
     return ($n -ge 2)
 }
 
+function Get-PlayerFileRoots {
+    # Dossiers ou un fichier arrive sur le PC, pour chaque compte : le joueur peut etre un compte standard
+    # eleve par un autre admin, et alors l'environnement courant n'est pas le sien.
+    $roots = @(@(Get-UserFolderRoots) + @($env:TEMP))
+    foreach ($pd in @(Get-UserProfileDirs)) {
+        $roots += @(Get-UserFolderRoots -ProfileDir $pd -Desktop '' -Documents '' -Downloads '')
+        $roots += (Join-Path $pd 'AppData\Local\Temp')
+    }
+    @($roots | Where-Object { $_ } | Sort-Object { $_.ToLowerInvariant() } -Unique)
+}
+
 function Probe-GpcScripts {
     $details = New-Object System.Collections.Generic.List[string]
     $confirmed = New-Object System.Collections.Generic.List[string]
     $extOnly = New-Object System.Collections.Generic.List[string]
     # Zones utilisateur usuelles seulement (pas tout le disque : couteux + le .gpc arrive par download).
-    $roots = @(@(Get-UserFolderRoots) + @($env:TEMP)) | Select-Object -Unique
+    $roots = Get-PlayerFileRoots
     $fast = $true; try { Initialize-UsnReader } catch { $fast = $false }
     foreach ($r in $roots) {
         if (-not (Test-Path $r)) { continue }
@@ -3159,7 +3283,7 @@ function Get-WerAssessment {
         return @{ Status='NA'; Severity=0; Summary="Aucun rapport WER n'a pu etre lu ($why) : cette preuve anti-wipe n'a PAS ete examinee" }
     }
     if ($Denied -gt 0) {
-        # Cas REEL mesure sur la machine d'Alex sans admin : l'archive machine
+        # Cas REEL mesure sur la machine de reference sans admin : l'archive machine
         # (ProgramData\...\WER\ReportArchive + ReportQueue) est refusee, seuls les 2
         # rapports du profil utilisateur sont lus. Conclure "aucun nom suspect" couvrirait
         # une zone jamais ouverte -- justement celle qui garde l'historique le plus long.
@@ -3383,12 +3507,23 @@ function Probe-RecentActivity {
     }
 }
 
+function Test-UrlHostIsDomain {
+    # PUR. Compare l'HOTE de l'URL : un domaine de cheat dans un chemin ou un autre nom de site ne compte pas.
+    param([string]$Url, [string[]]$Domains)
+    $u = $null
+    if (-not [uri]::TryCreate($Url, [UriKind]::Absolute, [ref]$u)) { return $false }
+    $h = $u.Host.ToLowerInvariant()
+    foreach ($d in $Domains) { if ($d -and (($h -eq $d.ToLowerInvariant()) -or $h.EndsWith('.' + $d.ToLowerInvariant()))) { return $true } }
+    return $false
+}
+
 function Get-MotwCheatHits {
     # Pur -> testable. Recoit des couples fichier/URL-de-provenance (Mark-of-the-Web, flux NTFS
     # Zone.Identifier). L'URL de telechargement est collee au fichier par Windows et SURVIT a
     # l'effacement de l'historique du navigateur : un joueur qui wipe Chrome la laisse derriere lui.
     # Un fichier telecharge DEPUIS un domaine de cheat connu = provenance distinctive + le binaire
-    # est present. Domaine de cheat OU token distinctif dans l'URL/le nom => FLAG.
+    # est present. Hote de cheat, marque longue dans l'URL, ou marque dans le nom du fichier => FLAG.
+    # Un motif court ('xim') ne juge pas une URL : '/xim/tool.zip' peut etre n'importe quoi.
     param($Entries, [string[]]$Domains, [string[]]$FlagPatterns)
     $hits = New-Object System.Collections.Generic.List[object]
     if ($null -eq $Entries) { return ,$hits }
@@ -3397,8 +3532,9 @@ function Get-MotwCheatHits {
         $url = [string]$e.Url; $file = [string]$e.File
         if ([string]::IsNullOrEmpty($url)) { continue }
         $why = $null
-        if (Test-AnyPattern $url $Domains) { $why = "telecharge depuis un domaine de cheat" }
-        elseif (Test-FlagName ($url + ' ' + $file) $FlagPatterns) { $why = "provenance/nom de cheat distinctif" }
+        $longs = @($FlagPatterns | Where-Object { $_ -and $_.Length -ge 8 })
+        if (Test-UrlHostIsDomain $url $Domains) { $why = "telecharge depuis un domaine de cheat" }
+        elseif ((Test-FlagName $url $longs) -or (Test-FlagName $file $FlagPatterns)) { $why = "provenance/nom de cheat distinctif" }
         if ($why) { $hits.Add([pscustomobject]@{ File=$file; Url=$url; Why=$why }) }
     }
     return ,$hits
@@ -3408,7 +3544,7 @@ function Probe-DownloadProvenance {
     $details = New-Object System.Collections.Generic.List[string]
     $domains = @(); foreach ($c in $script:CheatSoftware) { if ($c.Domains) { $domains += $c.Domains } }
     $entries = New-Object System.Collections.Generic.List[object]
-    $roots = @(@(Get-UserFolderRoots) + @($env:TEMP)) | Where-Object { $_ } | Select-Object -Unique
+    $roots = Get-PlayerFileRoots
     $exts = @('.exe','.dll','.scr','.zip','.rar','.7z','.ps1','.bat','.msi')
     # Cap PAR RACINE (pas global) pour qu'aucune zone ne soit affamee par une autre + on lit les
     # ADS des fichiers les PLUS RECENTS d'abord (un cheat telecharge pour la session est recent).
@@ -3540,7 +3676,7 @@ function Get-DefenderThreatAssessment {
     # suppression du binaire (l'historique Defender reste). Chaque menace = @{ Name; Path }.
     # Loi "prouver pas nommer" : FLAG seulement si un token de cheat DISTINCTIF (notre liste)
     # apparait dans le nom/chemin Microsoft = les deux sources concordent. Categorie HackTool/
-    # GameHack generique (Cheat Engine, trainer de jeu SOLO) = WARN, jamais FLAG (piege FP de Fable).
+    # GameHack generique (Cheat Engine, trainer de jeu SOLO) = WARN, jamais FLAG.
     param($Threats, [string[]]$FlagPatterns)
     $flag = New-Object System.Collections.Generic.List[string]
     $warn = New-Object System.Collections.Generic.List[string]
@@ -3582,7 +3718,7 @@ function Get-MpLogNames {
     if ([string]::IsNullOrEmpty($Text)) { return @() }
     # Seuls les PROCESSUS comptent (ce que Defender a vu TOURNER). Les fichiers SCANNES (ReportLowfi, ligne
     # 'Unsuccessful scan status: <fichier>. Process: <exe>') ne sont pas des executions : l'ancien motif collait
-    # 'ColdWarEdit.mp4' au processus obs64.exe (revue du 08/10, 115 lignes de ce format sur un vrai PC).
+    # 'ColdWarEdit.mp4' au processus obs64.exe (115 lignes de ce format sur un vrai PC).
     foreach ($m in [regex]::Matches($Text, 'ProcessImageName:\s*([^,\r\n]+)')) { [void]$set.Add($m.Groups[1].Value.Trim()) }
     foreach ($m in [regex]::Matches($Text, 'Process:\s*((?:[A-Za-z]:|\\Device\\HarddiskVolume\d+)\\[^,\r\n"]+?\.exe)\b')) { [void]$set.Add($m.Groups[1].Value) }
     return [string[]]@($set)   # deroule : @(Get-MpLogNames) = la liste, pas une liste d'une liste
@@ -3790,6 +3926,13 @@ function Probe-KernelDrivers {
     New-ProbeResult -Id 'KDRV' -Name 'Drivers kernel (BYOVD)' -Status $a.Status -Severity $a.Severity -Summary $a.Summary -Details $details
 }
 
+function Get-DriverFileName {
+    # PUR. Le fichier d'une ligne de service, sans ses arguments ni ses guillemets.
+    param([string]$Path)
+    if ($Path -match '([^\\/"]+\.(sys|exe|dll))\b') { return $Matches[1] }
+    return ($Path -replace '^.*[\\/]', '')
+}
+
 function Get-DriverInstallHits {
     # PUR/testable. Classe des installs de service/driver (event 7045) : FLAG si le nom/chemin porte
     # un nom de PROVIDER de cheat DISTINCTIF (jamais un mot de categorie -> pas de faux "aimbot-remover"),
@@ -3803,7 +3946,9 @@ function Get-DriverInstallHits {
         $hay = ('{0} {1}' -f $i.Name, $i.Path)
         if (Test-FlagName $hay $flagPatterns) {
             $hits.Add([pscustomobject]@{ Name=$i.Name; Path=$i.Path; Time=$i.Time; Level='FLAG' })
-        } elseif (Test-AnyWord $hay $byovdPatterns) {
+        } elseif ((Test-AnyWord $i.Name $byovdPatterns) -or (Test-AnyPattern (Get-DriverFileName $i.Path) $byovdPatterns)) {
+            # Sous-chaine comme KDRV ('WinRing0x64.sys') sur le seul fichier du pilote : ni son dossier
+            # (C:\Games\Capcom), ni un service nomme CapcomLauncherService.
             $hits.Add([pscustomobject]@{ Name=$i.Name; Path=$i.Path; Time=$i.Time; Level='WARN' })
         }
     }
@@ -3831,11 +3976,11 @@ function Probe-DriverInstalls {
     $flagHits = @($hits | Where-Object { $_.Level -eq 'FLAG' })
     $warnHits = @($hits | Where-Object { $_.Level -eq 'WARN' })
     if ($flagHits.Count -gt 0) {
-        foreach ($h in $flagHits) { $details.Add(("  FLAG install au nom de cheat distinctif : {0}  ({1})  installe le {2}" -f $h.Name, $h.Path, $h.Time)) }
-        foreach ($h in $warnHits) { $details.Add(("  (BYOVD dual-use : {0} installe le {1})" -f $h.Name, $h.Time)) }
+        foreach ($h in $flagHits) { $details.Add(("  FLAG install au nom de cheat distinctif : {0}  ({1})  installe le {2:yyyy-MM-dd HH:mm}" -f $h.Name, $h.Path, $h.Time)) }
+        foreach ($h in $warnHits) { $details.Add(("  (BYOVD dual-use : {0} installe le {1:yyyy-MM-dd HH:mm})" -f $h.Name, $h.Time)) }
         return (New-ProbeResult -Id 'DRVINST' -Name 'Installs de driver/service (7045)' -Status 'FLAG' -Severity 2 -Summary "$($flagHits.Count) install de service au nom de cheat distinctif" -Details $details)
     } elseif ($warnHits.Count -gt 0) {
-        foreach ($h in $warnHits) { $details.Add(("  driver abusable (BYOVD) installe : {0}  ({1})  le {2}" -f $h.Name, $h.Path, $h.Time)) }
+        foreach ($h in $warnHits) { $details.Add(("  driver abusable (BYOVD) installe : {0}  ({1})  le {2:yyyy-MM-dd HH:mm}" -f $h.Name, $h.Path, $h.Time)) }
         return (New-ProbeResult -Id 'DRVINST' -Name 'Installs de driver/service (7045)' -Status 'WARN' -Severity 1 -Summary "$($warnHits.Count) install(s) de driver abusable (BYOVD) date(s) - a verifier (dual-use : Afterburner/HWiNFO)" -Details $details)
     }
     New-ProbeResult -Id 'DRVINST' -Name 'Installs de driver/service (7045)' -Status 'OK' -Severity 0 -Summary "$($installs.Count) install(s) analyse(s), aucun driver abusable/cheat" -Details $details
@@ -3854,7 +3999,8 @@ function Get-CiLogHits {
     param($Events, [string[]]$FlagPatterns)
     $hits = New-Object System.Collections.Generic.List[object]
     if ($null -eq $Events) { return ,$hits }
-    $rx = [regex]'(?i)(\\Device\\HarddiskVolume\d+\\[^\s"''<>|]+|\\\?\?\\[^\s"''<>|]+|[A-Z]:\\[^\s"''<>|]+)'
+    # Jusqu'a l'extension et pas jusqu'au premier espace : 'Users\John Doe' et 'Program Files' sont des chemins normaux.
+    $rx = [regex]'(?i)(\\Device\\HarddiskVolume\d+\\|\\\?\?\\|[A-Z]:\\)[^"''<>|\r\n]*?\.(sys|dll|exe|efi|ocx|cpl)\b'
     foreach ($e in $Events) {
         if ($null -eq $e) { continue }
         $msg = [string]$e.Message
@@ -3878,7 +4024,7 @@ function Probe-CodeIntegrity {
         $events = @(Get-WinEvent -FilterHashtable @{ LogName='Microsoft-Windows-CodeIntegrity/Operational'; Id=@(3001,3004,3033,3076,3077) } -MaxEvents 3000 -ErrorAction Stop)
     } catch {
         # "aucun evenement" est un vrai resultat (log lu, rien dedans) ; tout autre echec = non lu.
-        if ($_.Exception.Message -match '(?i)no events|aucun .*ev|NoMatchingEvents') { $events = @() }
+        if ([string]$_.FullyQualifiedErrorId -like 'NoMatchingEventsFound*') { $events = @() }
         else { return (New-ProbeResult -Id 'CILOG' -Name 'Journal Code Integrity (drivers refuses)' -Status 'NA' -Severity 0 -Summary "Journal CodeIntegrity non lisible" -Details @($_.Exception.Message.Split([char]10)[0])) }
     }
     $list = New-Object System.Collections.Generic.List[object]
@@ -4090,13 +4236,43 @@ function Get-EvasionProfile {
 # l'absence de traces dans un endroit qu'on n'a jamais ouvert. Les sondes -Deep (DEEPFREE,
 # DEEPUSN) sont volontairement EXCLUES : elles sont NA sur tout run rapide, meme en admin,
 # et les inclure ferait basculer chaque check normal en "A VERIFIER" pour rien.
-$script:CoreEvidenceIds = @('PREFETCH','SHIMCACHE','DELFILES','USN','EXEC','PCA','ANTIFOR','WER','EVTLOG','SECBOOT')
+$script:CoreEvidenceIds = @('PREFETCH','SHIMCACHE','DELFILES','USN','EXEC','PCA','ANTIFOR','WER','EVTLOG','SECBOOT','INPUT','KDRV','AMCACHE','DMAPCI')
 
-# Artefacts d'EXECUTION anti-wipe INDEPENDANTS : deux d'entre eux en FLAG (nom distinctif) = execution
-# corroboree -> ROUGE. CILOG ajoute le 14/09 : un refus de chargement de driver au nom de cheat est ecrit
-# par le noyau dans son propre journal, independamment du systeme de fichiers (prefetch/USN) et de la
-# ruche (shimcache/PCA) : c'est une source de corroboration de plus, pas un doublon.
+# Artefacts anti-wipe INDEPENDANTS : le meme produit vu par deux d'entre eux, dont un qui prouve
+# l'execution = execution corroboree -> ROUGE. DELFILES (nom supprime) et SHIMCACHE (presence) corroborent
+# sans rien prouver seuls : un setup extrait puis supprime sans etre lance ne doit pas donner ROUGE.
+# CILOG : le noyau ecrit le refus de charger un driver dans son propre journal, independamment du systeme
+# de fichiers (prefetch/USN) et de la ruche (shimcache/PCA).
 $script:AntiWipeIds = @('DELFILES','EXEC','SHIMCACHE','PCA','PREFETCH','CILOG','MPLOG')
+$script:ExecProofIds = @('EXEC','PCA','PREFETCH','CILOG','MPLOG')
+
+function Get-FlagBrand {
+    # PUR. 'enginowning' et 'engineowning', 'Extreme_Injector' et 'Extreme Injector' sont le meme produit.
+    param([string]$Pattern)
+    if ($Pattern -like 'extreme*') { return 'Extreme Injector' }
+    foreach ($c in $script:CheatSoftware) { if ($c.Patterns -contains $Pattern) { return [string]$c.Name } }
+    return $Pattern
+}
+
+function Get-CorroboratedProducts {
+    # PUR. Les marques vues par >= 2 sondes anti-wipe dont une preuve d'execution. Deux sondes sur deux noms
+    # sans rapport ne se corroborent pas.
+    param($Flags)
+    $sources = @{}
+    foreach ($r in @($Flags | Where-Object { $script:AntiWipeIds -contains [string]$_.Id })) {
+        $lignes = @([string]$r.Summary) + @($r.Details | ForEach-Object { [string]$_ })
+        foreach ($p in (Get-CheatFlagPatterns)) {
+            if (@($lignes | Where-Object { Test-FlagName $_ @($p) }).Count -eq 0) { continue }
+            $marque = Get-FlagBrand $p
+            if (-not $sources.ContainsKey($marque)) { $sources[$marque] = New-Object 'System.Collections.Generic.HashSet[string]' }
+            [void]$sources[$marque].Add([string]$r.Id)
+        }
+    }
+    @($sources.Keys | Where-Object {
+        $ids = $sources[$_]
+        ($ids.Count -ge 2) -and (@($ids | Where-Object { $script:ExecProofIds -contains $_ }).Count -ge 1)
+    })
+}
 
 function Get-Verdict {
     param($results)
@@ -4106,14 +4282,14 @@ function Get-Verdict {
     if ($crit.Count -gt 0) { return 'ROUGE' }
     # Execution d'un cheat CONFIRMEE (les FLAG anti-wipe sont distinctifs-only depuis la reclassif des
     # mots de categorie) :
-    #  - vue sur >=2 artefacts anti-wipe INDEPENDANTS (prefetch/execution/shimcache/PCA/USN-supprime) =
+    #  - meme produit vu sur >=2 artefacts anti-wipe INDEPENDANTS dont une preuve d'execution =
     #    concordance = execution reelle, pas un residu isole -> ROUGE.
-    #  - OU vue sur >=1 artefact + un nettoyage COORDONNE (wipe/logs effaces/Defender coupe + corrob.) =
-    #    "il a tourne puis efface ses traces" -> ROUGE.
+    #  - OU execution vue sur >=1 artefact + un nettoyage COORDONNE (wipe/logs effaces/Defender coupe +
+    #    corrob.) = "il a tourne puis efface ses traces" -> ROUGE.
     # Un FLAG anti-wipe SEUL, ou un device (Cronus) seul, reste SUSPECT : un signal isole ne condamne pas.
-    $antiWipe = @($flag | Where-Object { $script:AntiWipeIds -contains [string]$_.Id })
-    if ($antiWipe.Count -ge 2) { return 'ROUGE' }
-    if ($antiWipe.Count -ge 1 -and (Get-EvasionProfile $results).Escalate) { return 'ROUGE' }
+    if (@(Get-CorroboratedProducts $flag).Count -gt 0) { return 'ROUGE' }
+    $execProof = @($flag | Where-Object { $script:ExecProofIds -contains [string]$_.Id })
+    if ($execProof.Count -ge 1 -and (Get-EvasionProfile $results).Escalate) { return 'ROUGE' }
     if ($flag.Count -gt 0) { return 'SUSPECT' }
     if ($warn.Count -gt 0) {
         # Un profil d'evasion COORDONNE (signal fort + corroboration) monte A VERIFIER -> SUSPECT.
@@ -4151,9 +4327,9 @@ $script:Limites = @(
 function Get-StatusTally {
     # Ligne de bilan chiffree (pur -> testable). ASCII pur (pas d'unicode : fiable sur tout conhost).
     param($results)
-    $ok=0; $info=0; $warn=0; $flag=0; $na=0; $total=0
-    foreach($r in $results){ $total++; switch ([string]$r.Status) { 'OK' {$ok++} 'INFO' {$info++} 'WARN' {$warn++} 'FLAG' {$flag++} 'NA' {$na++} } }
-    "$ok OK | $info INFO | $warn WARN | $flag FLAG | $na NA   ($total sondes)"
+    $ok=0; $info=0; $warn=0; $flag=0; $na=0; $err=0; $total=0
+    foreach($r in $results){ $total++; switch ([string]$r.Status) { 'OK' {$ok++} 'INFO' {$info++} 'WARN' {$warn++} 'FLAG' {$flag++} 'NA' {$na++} 'ERROR' {$err++} } }
+    "$ok OK | $info INFO | $warn WARN | $flag FLAG | $na NA$(if ($err) { " | $err ERREUR" })   ($total sondes)"
 }
 
 function Get-VerdictReasoning {
@@ -4165,8 +4341,15 @@ function Get-VerdictReasoning {
     $prof  = Get-EvasionProfile $results
     $out = New-Object System.Collections.Generic.List[string]
     $blind = @($results | Where-Object { $_.Status -eq 'NA' -and $script:CoreEvidenceIds -contains [string]$_.Id })
+    $plantees = @($results | Where-Object { $_.Status -eq 'ERROR' })
+    # Les sondes -Deep sont NA sur tout run rapide : les citer serait du bruit.
+    $autresNa = @($results | Where-Object { $_.Status -eq 'NA' -and $script:CoreEvidenceIds -notcontains [string]$_.Id -and [string]$_.Id -notlike 'DEEP*' })
+    if ($plantees.Count -gt 0) { $out.Add("$($plantees.Count) sonde(s) ont plante, leur zone n'a pas ete examinee : $(($plantees | ForEach-Object { $_.Name }) -join ', ').") }
+    if ($autresNa.Count -gt 0) { $out.Add("Sonde(s) non lue(s), sans effet sur le verdict : $(($autresNa | ForEach-Object { $_.Id }) -join ', ').") }
     if ($flags.Count -eq 0 -and $warns.Count -eq 0) {
-        if ($blind.Count -gt 0) {
+        if ($plantees.Count -gt 0 -and $blind.Count -eq 0) {
+            $out.Add("Aucune sonde n'a leve de drapeau parmi celles qui ont abouti.")
+        } elseif ($blind.Count -gt 0) {
             $out.Add("Aucune sonde n'a leve de drapeau PARMI CELLES QUI ONT PU LIRE. Mais $($blind.Count) canal(aux) de preuve decisif(s) n'ont PAS ete examines : $(($blind | ForEach-Object { $_.Id }) -join ', ') -- typiquement un check lance sans droits admin. 'Rien trouve' ne porte donc PAS sur ces zones.")
         } else {
             $out.Add("Aucune sonde n'a leve de drapeau : rien de suspect dans ce qu'un check logiciel peut voir.")
@@ -4176,12 +4359,11 @@ function Get-VerdictReasoning {
             $out.Add("$($blind.Count) canal(aux) de preuve decisif(s) n'ont PAS pu etre lus : $(($blind | ForEach-Object { $_.Id }) -join ', ') -- le tableau est incomplet.")
         }
         $out.Add("Ont bouge : $($flags.Count) drapeau(x) rouge(s), $($warns.Count) point(s) a verifier.")
-        # Corroboration : plusieurs artefacts anti-wipe INDEPENDANTS qui pointent un exe de triche
-        # au nom distinctif = execution confirmee, pas un simple soupcon (une trace isolee peut etre
-        # un residu ; plusieurs qui concordent, non).
-        $corr = @($flags | Where-Object { $script:AntiWipeIds -contains [string]$_.Id })
-        if ($corr.Count -ge 2) {
-            $out.Add("$($corr.Count) artefacts anti-wipe INDEPENDANTS (prefetch / execution / shimcache / PCA...) pointent un executable de triche au nom distinctif : concordance = execution CONFIRMEE malgre l'effacement du binaire, pas un simple soupcon.")
+        # Corroboration : plusieurs artefacts anti-wipe INDEPENDANTS qui pointent le meme exe de triche
+        # = execution confirmee, pas un simple soupcon (une trace isolee peut etre un residu).
+        $corr = @(Get-CorroboratedProducts $flags)
+        if ($corr.Count -gt 0) {
+            $out.Add("Plusieurs artefacts anti-wipe INDEPENDANTS (prefetch / execution / shimcache / PCA...) pointent le meme nom ($($corr -join ', ')) : concordance = execution CONFIRMEE malgre l'effacement du binaire, pas un simple soupcon.")
         }
         if ($prof.Total -ge 2) {
             if ($prof.Escalate) {
@@ -4240,8 +4422,7 @@ function Write-Reports {
     # Empreinte du SCRIPT qui a produit ce rapport. Sans elle, le rapport annonce sa
     # version ("v1.0.0") sans la PROUVER : un script modifie imprime la meme ligne. Avec
     # elle, le modo compare a l'empreinte officielle et sait s'il lit la sortie du vrai
-    # DexCheck. C'est la moitie manquante de la chaine de confiance -- l'autre moitie
-    # (le hash du rapport lui-meme) existait deja.
+    # DexCheck.
     # LIMITE ASSUMEE : un script hostile peut imprimer l'empreinte officielle au lieu de
     # la sienne. Ca n'arrete pas un faussaire determine ; ca rend une modification naive
     # visible et ca permet de VERIFIER un run honnete. La confiance de fond reste
@@ -4419,7 +4600,7 @@ function Invoke-DexCheck {
     $start = Get-Date
     $script:IsAdmin = Test-Admin
     $degraded = -not $script:IsAdmin
-    # nonce : nettoye ("/backtick -> arg casse a l'elevation), stocke pour affichage + rapport + hash
+    # nonce : nettoye ("/backtick -> arg casse a l'elevation), stocke pour affichage + rapport
     $script:Nonce = if ($Nonce) { ($Nonce -replace '["`]', '').Trim() } else { '' }
 
     # Elevation (ignoree si pas de chemin de script -> dot-source/iex : on reste en degrade)
@@ -4428,6 +4609,7 @@ function Invoke-DexCheck {
             $argList = @('-NoProfile','-ExecutionPolicy','Bypass','-File', ('"{0}"' -f $PSCommandPath))
             if ($Deep)    { $argList += '-Deep' }
             if ($NoPause) { $argList += '-NoPause' }
+            if (-not [string]::IsNullOrWhiteSpace($OutputDir)) { $argList += @('-OutputDir', ('"{0}"' -f $OutputDir.TrimEnd('\'))) }
             if (-not [string]::IsNullOrWhiteSpace($script:Nonce)) { $argList += @('-Nonce', ('"{0}"' -f $script:Nonce)) }
             if ($Deep -and $FreeSpaceCapMB -ne 1024) { $argList += @('-FreeSpaceCapMB', "$FreeSpaceCapMB") }
             # chemin explicite vers Windows PowerShell 5.1 (PSHOME pointe pwsh si lance sous PS7)
@@ -4447,6 +4629,7 @@ function Invoke-DexCheck {
     Write-Host "  ==================================================================" -ForegroundColor Cyan
     Write-Host ("   Machine $env:COMPUTERNAME / $env:USERNAME  -  admin: {0}{1}" -f $script:IsAdmin, $(if($Deep){' - mode -Deep'}else{''})) -ForegroundColor DarkCyan
     if (-not [string]::IsNullOrWhiteSpace($script:Nonce)) { Write-Host ("   Nonce (anti-rejeu, dicte par le modo) : {0}" -f $script:Nonce) -ForegroundColor Magenta }
+    Write-Host ("   Empreinte du script : {0}" -f $script:SelfHash) -ForegroundColor DarkCyan
     if ($degraded) { Write-Host "   [MODE DEGRADE : sans droits admin, certaines sondes seront N/A]" -ForegroundColor Yellow }
     Write-Host ""
 

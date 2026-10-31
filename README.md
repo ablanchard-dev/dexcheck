@@ -58,7 +58,7 @@ what the alert means and its last pieces of evidence (file name, date, source).
   that are signed out are named in the report as not read, since reading them would mean
   loading their registry hive.
 - **Hardware**: DMA cards by PCIe identity, capture cards, Cronus / XIM / kmbox
-  (including unplugged before the check), HWID spoofing.
+  (by name, including unplugged before the check when Windows kept that name), HWID spoofing.
 - **Clean-up signals**: cleared event logs, wipe tools, deleted shadow copies,
   clock rollback, fresh reinstall.
 
@@ -74,9 +74,11 @@ Each probe returns `OK / INFO / WARN / FLAG`, rolled up to
   installers do not raise the verdict.
 - **FLAG needs a distinctive product name** (a known cheat provider), never a
   category word: `aimbot-remover.exe` is not a cheat.
-- **ROUGE** comes from a critical signal (a known cheat running or installed, event
-  logs cleared in the last 7 days; an older clearing stays SUSPECT at most) or from corroboration: two independent anti-wipe artifacts, or one plus
-  a strong clean-up signal. Any other FLAG stays SUSPECT.
+- **ROUGE** comes from a critical signal (a known cheat running or installed, Security,
+  System or Application event log cleared in the last 7 days; an older clearing stays
+  SUSPECT at most) or from corroboration: the same product on two independent anti-wipe
+  artifacts, one of them proving execution, or one execution trace plus a strong clean-up
+  signal. Any other FLAG stays SUSPECT, including a mere folder with a cheat's name.
 - Every WARN/FLAG says what it shows **and what it does not prove**.
 
 ## Limits

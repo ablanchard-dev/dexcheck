@@ -52,14 +52,14 @@ SIG_CAPTURE="elgato|avermedia|magewell|blackmagic|cam link|live gamer|game captu
 SIG_DMA="pcileech|leetdma|captaindma|screamer|enigma x1|raptordma|ft601|ft60x|ft600"
 SIG_REMOTE="anydesk|teamviewer|parsec|moonlight|sunshine|rustdesk|splashtop|nomachine|jump desktop|chrome remote desktop|deskreen|realvnc|apple remote desktop"
 # FLAG = noms de cheat DISTINCTIFS. Les mots de CATEGORIE sont a part (WARN) : « Aimbot Detector »
-# ou un guide ne doivent pas faire SUSPECT (meme regle que DexCheck Windows, 17/09).
+# ou un guide ne doivent pas faire SUSPECT (meme regle que DexCheck Windows).
 SIG_CHEAT="dma radar|unknowncheats|engineowning|phantomoverlay|radarflow|dmaradar"
 SIG_CHEAT_GENERIC="aimbot|wallhack|triggerbot|colorbot"
 # Apps courantes avec permission d'enregistrement d'ecran (visio, stream, navigateurs) : INFO.
 # Identifiants d'app COMPLETS (la base TCC stocke des bundle ids) : un mot court comme « arc » ou
 # « obs » matcherait « com.x.radarclient » et blanchirait une app radar.
 SIG_SCREENCAP_OK="com.hnc.discord|com.obsproject.obs-studio|us.zoom.xos|com.microsoft.teams|com.tinyspeck.slackmacgap|com.skype.skype|com.cisco.webex|com.loom.desktop|com.streamlabs|tv.twitch|com.google.chrome|org.mozilla.firefox|com.brave.browser|com.microsoft.edgemac|company.thebrowser.browser|com.apple.quicktimeplayerx|net.telestream.screenflow|pl.maketheweb.cleanshotx"
-SIG_CHEATDOM="engineowning|phantomoverlay|lavicheats|unknowncheats|fecurity|interwebz|memesense|skript.gg|coldvision|hypervision|hypercheats|ring-1|susano.gg|abstrakt.cc|klarcheats|cobracheats|disconnect.gg"
+SIG_CHEATDOM="engineowning|phantomoverlay|lavicheats|unknowncheats|fecurity|interwebz.cc|interwebz.gg|memesense|skript.gg|coldvision|hypervision.io|hypercheats|ring-1.io|susano.gg|abstrakt.cc|klarcheats|cobracheats|disconnect.gg"
 
 # matches_any HAYSTACK PIPE_PATTERNS -> 0 si une pattern est sous-chaine (insensible casse).
 matches_any() {
@@ -105,7 +105,7 @@ invoking_home() {
 
 # user_homes BASE CURRENT_HOME -> un dossier par ligne : CURRENT_HOME d'abord, puis chaque compte
 # de BASE (/Users). Shared, Guest, fichiers et dossiers caches ecartes. Sans ca, les sondes ne
-# lisaient que $HOME : un joueur qui triche depuis un 2e compte macOS passait dessous (17/09).
+# lisaient que $HOME : un joueur qui triche depuis un 2e compte macOS passait dessous.
 user_homes() {
   local base="$1" cur="$2" d n
   [ -n "$cur" ] && printf '%s\n' "$cur"
@@ -128,6 +128,12 @@ sev_to_verdict() {
   esac
 }
 
+# final_verdict MAXSEV NB_NA -> verdict de fin. NB_NA ne compte que les sondes --deep : demandees et
+# non lues (Full Disk Access absent), elles interdisent CLEAN. Un check leger sans FDA reste possible.
+final_verdict() {
+  if [ "$1" = "0" ] && [ "$2" -gt 0 ]; then echo "A VERIFIER"; else sev_to_verdict "$1"; fi
+}
+
 # =============================================================================
 # AUTO-TEST (gate "dev lead" pour la logique pure + les tables reellement utilisees)
 # =============================================================================
@@ -142,6 +148,11 @@ run_self_test() {
   _eq "verdict 1 => A VERIFIER" "$(sev_to_verdict 1)" "A VERIFIER"
   _eq "verdict 2 => SUSPECT"    "$(sev_to_verdict 2)" "SUSPECT"
   _eq "verdict 3 => ROUGE"      "$(sev_to_verdict 3)" "ROUGE"
+  _eq "rien trouve + sonde non lue => A VERIFIER" "$(final_verdict 0 2)" "A VERIFIER"
+  _eq "rien trouve + tout lu => CLEAN"            "$(final_verdict 0 0)" "CLEAN"
+  _eq "un FLAG reste un FLAG malgre les NA"        "$(final_verdict 2 1)" "SUSPECT"
+  T="domaine: spring-1 n'est pas ring-1.io"  ; _false sh -c 'printf "%s" "https://spring-1.example/a" | grep -qiE "$0"' "$SIG_CHEATDOM"
+  T="domaine: ring-1.io attrape"             ; _true  sh -c 'printf "%s" "https://ring-1.io/a" | grep -qiE "$0"' "$SIG_CHEATDOM"
 
   T="capture: Elgato detecte"                ; _true  matches_any "Elgato Game Capture HD60 X" "$SIG_CAPTURE"
   T="capture: webcam Logitech = PAS FP"      ; _false matches_any "Logitech BRIO 4K Webcam"    "$SIG_CAPTURE"
@@ -162,12 +173,12 @@ run_self_test() {
   T="cheatdom: hypervision detecte"          ; _true  matches_any "hypervision.io"              "$SIG_CHEATDOM"
   T="cheatdom: apple.com = PAS FP"           ; _false matches_any "https://apple.com"           "$SIG_CHEATDOM"
   T="match: chaine vide = pas de match"      ; _false matches_any "Finder"                      ""
-  # 17/09 : mots de CATEGORIE (aimbot, wallhack...) = WARN, jamais FLAG (meme regle que Windows) :
+  # mots de CATEGORIE (aimbot, wallhack...) = WARN, jamais FLAG (meme regle que Windows) :
   # « Aimbot Detector » ou un guide ne doivent pas faire SUSPECT.
   T="cheat FLAG: mot de categorie seul = PAS FLAG" ; _false matches_any "Aimbot Detector.app"  "$SIG_CHEAT"
   T="cheat WARN: mot de categorie = WARN"          ; _true  matches_any "Aimbot Detector.app"  "$SIG_CHEAT_GENERIC"
   T="cheat FLAG: nom distinctif reste FLAG"        ; _true  matches_any "EngineOwning Loader"  "$SIG_CHEAT"
-  # 17/09 : enregistrement d'ecran = Discord/OBS/Zoom sur quasi tous les Mac de joueurs.
+  # enregistrement d'ecran = Discord/OBS/Zoom sur quasi tous les Mac de joueurs.
   _eq "screencap: apps courantes seules => rien d'inconnu" \
       "$(printf 'com.hnc.Discord\ncom.obsproject.obs-studio\nus.zoom.xos\n' | screencap_unknown)" ""
   _eq "screencap: app inconnue remontee" \
@@ -175,7 +186,7 @@ run_self_test() {
   _eq "screencap: une app radar contenant « arc » ou « obs » n'est PAS blanchie" \
       "$(printf 'com.x.radarclient\ncom.jobs.overlay\n' | screencap_unknown)" "$(printf 'com.x.radarclient\ncom.jobs.overlay')"
 
-  # 17/09 : les sondes ne lisaient que $HOME ; un 2e compte macOS passait dessous en silence.
+  # les sondes ne lisaient que $HOME ; un 2e compte macOS passait dessous en silence.
   local ub; ub=$(mktemp -d 2>/dev/null || echo "/tmp/dexcheck_users_$$")
   mkdir -p "$ub/alice" "$ub/bob" "$ub/Shared" "$ub/Guest" "$ub/.localized"
   : > "$ub/fichier-pas-un-compte"
@@ -202,7 +213,7 @@ fi
 # =============================================================================
 # A PARTIR D'ICI : sondes macOS reelles (necessitent un vrai Mac)
 # =============================================================================
-MAXSEV=0; REPORT=""
+MAXSEV=0; NACOUNT=0; REPORT=""
 HOSTN=$(hostname 2>/dev/null || echo inconnu)
 WHO=$(id -un 2>/dev/null || echo inconnu)
 IS_ROOT=0; [ "$(id -u 2>/dev/null)" = "0" ] && IS_ROOT=1
@@ -225,6 +236,7 @@ probe() {  # STATUS SEV NAME SUMMARY
     INFO)       col="$C_INFO" ;;
     WARN)       col="$C_WARN"; [ "$sev" -gt "$MAXSEV" ] && MAXSEV=$sev ;;
     FLAG|ROUGE) col="$C_FLAG"; [ "$sev" -gt "$MAXSEV" ] && MAXSEV=$sev ;;
+    NA)         case "$name" in "[-deep]"*) NACOUNT=$((NACOUNT+1)) ;; esac ;;
   esac
   printf "  ${col}[%-4s]${C_RST} %-34s %s\n" "$st" "$name" "$sum"
   rep_add "[$st] $name -- $sum"
@@ -414,7 +426,8 @@ $HOMES
 EOF_HOMES
     BRH=$(printf '%s\n' "$BR" | grep -v '^$' | sort -u)
     if [ -n "$BRH" ]; then
-      probe FLAG 2 "[-deep] Navigateurs (sites cheats)" "Domaine(s) de cheat dans l'historique"
+      # Une visite n'est ni un achat ni un usage : WARN, comme sous Windows.
+      probe WARN 1 "[-deep] Navigateurs (sites cheats)" "Domaine(s) de cheat dans l'historique"
       printf '%s\n' "$BRH" | head -n 10 | while IFS= read -r l; do [ -n "$l" ] && detail "$l"; done
     else
       probe OK 0 "[-deep] Navigateurs (sites cheats)" "Aucun domaine cheat connu dans l'historique"
@@ -452,12 +465,14 @@ fi
 # =============================================================================
 # VERDICT + RAPPORT
 # =============================================================================
-VERDICT=$(sev_to_verdict "$MAXSEV")
+VERDICT=$(final_verdict "$MAXSEV" "$NACOUNT")
 rep_add ""
 rep_add "VERDICT : $VERDICT"
 rep_add ""
 rep_add "RAISONNEMENT (ce qui est trouve / ce que ca prouve / ce que ca ne prouve pas) :"
-if [ "$VERDICT" = "CLEAN" ]; then
+if [ "$MAXSEV" = "0" ] && [ "$NACOUNT" -gt 0 ]; then
+  rep_add "- Rien de trouve, mais $NACOUNT sonde(s) n'ont pas pu lire (Full Disk Access) : 'rien trouve' ne porte pas sur ces zones."
+elif [ "$VERDICT" = "CLEAN" ]; then
   rep_add "- Aucune sonde n'a leve de drapeau : rien de suspect dans ce qu'un scan local read-only voit sur ce Mac."
 else
   rep_add "- Des signaux ont ete leves (voir le detail par sonde) : a recouper visuellement, le responsable garde le jugement final."
@@ -474,7 +489,7 @@ rep_add "- Sans Full Disk Access (--deep), le meilleur signal (permission d'enre
 rep_add "  est indisponible. Un refus de FDA est lui-meme un signal pour le responsable."
 
 # Le resultat se lit dans la fenetre ; le rapport est une trace technique, jamais sur le Bureau du
-# joueur (meme decision que DexCheck Windows, 16/09).
+# joueur (meme decision que DexCheck Windows).
 if [ -z "$OUTDIR" ]; then
   OUTDIR="${TMPDIR:-/tmp}/DexCheck"
   mkdir -p "$OUTDIR" 2>/dev/null || OUTDIR="${TMPDIR:-/tmp}"
@@ -492,7 +507,6 @@ printf '%s\n' "$REPORT" > "$TXT" 2>/dev/null
   echo "</pre></body></html>"
 } > "$HTML" 2>/dev/null
 
-SHA=$(shasum -a 256 "$TXT" 2>/dev/null | awk '{print $1}'); [ -z "$SHA" ] && SHA="n/a"
 VC="$C_OK"; case "$VERDICT" in "A VERIFIER") VC="$C_WARN" ;; SUSPECT|ROUGE) VC="$C_FLAG" ;; esac
 echo ""
 echo "  ${C_HEAD}------------------------------------------------------------------${C_RST}"
