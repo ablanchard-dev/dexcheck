@@ -14,6 +14,26 @@ DexCheck helps a moderator review a Call of Duty or Warzone PC during an authori
 Built for the Warzup community to vet players reported for cheating: the player
 runs it while a moderator watches the output scroll by.
 
+<details>
+<summary><strong>From local evidence to review</strong> · Diagram and example</summary>
+
+```mermaid
+flowchart TD
+A[Player consent] --> B[Local inspection]
+B --> C[Evidence and verdict]
+C --> D[Moderator review]
+E[Visual setup check] --> D
+classDef core fill:#191920,stroke:#FF509E,color:#FFF7FB
+class D core
+```
+
+Read the [sample report](#what-the-moderator-sees) before a supervised session. A clean software report leaves questions about external hardware unresolved. The moderator still has to review the setup with the player.
+
+**Suggested next check**  
+Run the [test suite](#tests) and review both a clean case and a planted positive before changing a verdict rule.
+
+</details>
+
 ## Lancer (Windows)
 
 1. Télécharger la [dernière version](https://github.com/ablanchard-dev/dexcheck/releases/latest) : **Source code (zip)**.
@@ -139,3 +159,9 @@ Run with the player's consent, in a supervised screen-share.
 ## License
 
 MIT, see [LICENSE](LICENSE). © 2026 Alexandre Blanchard (DrDexter).
+
+---
+
+<a href="https://github.com/ablanchard-dev"><img width="100%" src="https://raw.githubusercontent.com/ablanchard-dev/ablanchard-dev/edb1c33353f4785d3991c06272c768fb8bdbb7b2/assets/motion-hd/signature.gif" alt="DXT Research · Alexandre Blanchard"></a>
+
+[Profile](https://github.com/ablanchard-dev) &nbsp; / &nbsp; [DrDXT](https://github.com/ablanchard-dev/drdxt#readme) &nbsp; · &nbsp; [Warzone AI Montage](https://github.com/ablanchard-dev/warzone-ai-montage#readme) &nbsp; / &nbsp; [All repositories](https://github.com/ablanchard-dev?tab=repositories)
