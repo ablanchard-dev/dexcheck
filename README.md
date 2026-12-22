@@ -1,11 +1,15 @@
-# DexCheck
+<picture>
+  <source media="(max-width: 600px)" srcset="https://raw.githubusercontent.com/ablanchard-dev/ablanchard-dev/cd426122b922af6f1e0abc06374e0a621677ce43/assets/motion/dexcheck-mobile.gif">
+  <img src="https://raw.githubusercontent.com/ablanchard-dev/ablanchard-dev/cd426122b922af6f1e0abc06374e0a621677ce43/assets/motion/dexcheck.gif" alt="DexCheck · An inspection ring sweeps across a disk" width="100%">
+</picture>
+
+<sub>[DXT Research](https://github.com/ablanchard-dev) &nbsp; / &nbsp; Windows · PowerShell &nbsp; · &nbsp; [3D animation](https://raw.githubusercontent.com/ablanchard-dev/ablanchard-dev/cd426122b922af6f1e0abc06374e0a621677ce43/assets/motion/dexcheck.gif) &nbsp; · &nbsp; [Still image](https://raw.githubusercontent.com/ablanchard-dev/ablanchard-dev/cd426122b922af6f1e0abc06374e0a621677ce43/assets/titanium/dexcheck.jpg)</sub>
+
+[Authorized use](#authorized-use) &nbsp; · &nbsp; [Limits](#limits) &nbsp; · &nbsp; [Tests](#tests)
 
 [![CI](https://github.com/ablanchard-dev/dexcheck/actions/workflows/ci.yml/badge.svg)](https://github.com/ablanchard-dev/dexcheck/actions/workflows/ci.yml)
 
-Anti-cheat PC check for Call of Duty / Warzone, run live during a supervised
-screen-share. It reads the machine, never modifies it (the only thing it writes is its
-own report in `%TEMP%\DexCheck`; no network access), and prints a verdict with the
-detail of every finding in the window.
+DexCheck helps a moderator review a Call of Duty or Warzone PC during an authorized screen share. The player runs it locally. It reads Windows traces, displays the evidence and writes only its report in `%TEMP%\DexCheck`. It makes no network requests.
 
 Built for the Warzup community to vet players reported for cheating: the player
 runs it while a moderator watches the output scroll by.
